@@ -34,6 +34,8 @@ class Settings(BaseSettings):
 
     health_timeout_s: float = 1.0
 
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
     @property
     def database_url(self) -> str:
         return (
