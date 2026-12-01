@@ -9,9 +9,16 @@ POSTGRES_DB=ravenloop
 POSTGRES_HOST=postgres
 POSTGRES_PORT=5432
 
-# Modelo: mock (en proceso) | http (servidor con el contrato del mock)
+# Modelo: mock (en proceso) | http (servidor con el contrato del mock) | openai_compatible
 MODEL_PROVIDER=http
 MODEL_URL=http://mock-model:9000
+# Ejemplo con Ollama en el equipo anfitrión (subir MODEL_TIMEOUT_S, un modelo local tarda segundos):
+#   MODEL_PROVIDER=openai_compatible
+#   MODEL_URL=http://host.docker.internal:11434/v1
+#   MODEL_NAME=llama3.2:3b
+#   MODEL_TIMEOUT_S=60
+# MODEL_API_KEY solo para proveedores con clave: ponla en .env/.dev, nunca aquí.
+MODEL_NAME=
 MODEL_TIMEOUT_S=2.0
 MODEL_RETRIES=1
 

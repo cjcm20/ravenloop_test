@@ -32,7 +32,7 @@ flowchart LR
     end
 
     DB[(PostgreSQL + pgvector<br/>documentos, permisos, fragmentos,<br/>entidades, relaciones)]
-    M[Modelo<br/>mock en proceso o por HTTP]
+    M[Modelo<br/>mock, HTTP o API compatible OpenAI<br/>p. ej. Ollama local]
 
     API --> ING
     ING --> MAL
@@ -55,7 +55,7 @@ flowchart LR
 | Indexación | Texto completo (`tsvector`, español) + similitud vectorial, fusionados con RRF en una consulta SQL con el filtro de grupo | Fragmentación adaptada a documentos largos; ajuste de la búsqueda vectorial filtrada a gran escala |
 | Embeddings | `hashing` (sin dependencias, determinista) | `minilm` (MiniLM en ONNX dentro de la imagen); modelo de embeddings servido aparte |
 | Orquestación | Función `answer()` propia | Igual; Pydantic AI si el flujo crece hacia agentes con herramientas |
-| Modelos | `mock` (en proceso) y `http` (contrato del mock) | `openai_compatible` (Ollama, vLLM o nube); LiteLLM en modo proxy |
+| Modelos | `mock` (en proceso), `http` (contrato del mock) y `openai_compatible` (probado con Ollama local) | LiteLLM en modo proxy; streaming para medir y reducir el TTFT |
 | Observabilidad | Logs JSON con `request_id`, cabecera `X-Answer-Mode`, `/health` | Métricas y alertas (EVALUATION.md §5); Langfuse alojado en local |
 
 ## 3. Decisiones clave
@@ -101,7 +101,7 @@ flowchart LR
 |---|---|---|
 | `mock` | El modelo de la prueba, ejecutado dentro del servicio | Implementado |
 | `http` | Cualquier servicio con el contrato del mock (`/v1/extract`, `/v1/generate`, `/v1/health`) | Implementado |
-| `openai_compatible` | En local: Ollama, vLLM, llama.cpp, LM Studio, TGI. En la nube: cualquier proveedor con API compatible. También LiteLLM proxy | Previsto |
+| `openai_compatible` | En local: Ollama, vLLM, llama.cpp, LM Studio, TGI. En la nube: cualquier proveedor con API compatible. También LiteLLM proxy | Implementado; probado con `llama3.2:3b` en Ollama (EVALUATION.md) |
 
 - "Compatible OpenAI" es el formato de API que se ha convertido en estándar de facto; no implica usar OpenAI.
 - Toda llamada pasa por `call_with_retries`: timeout (`MODEL_TIMEOUT_S`), reintentos con espera creciente (`MODEL_RETRIES`) y cualquier fallo del proveedor convertido en `ModelUnavailable`. Solo se usa para `extract` y `generate`, que no tienen efectos secundarios.
@@ -119,7 +119,7 @@ El flujo de una consulta lo implementa `services/query.py::answer()`, con pasos 
 5. Validar la salida: forma, citas dentro del contexto y frase del documento que respalda la respuesta (`snippet`).
 6. Si el modelo falla o su salida no es válida, responder con la línea base extractiva. La cabecera `X-Answer-Mode` indica `model`, `fallback` o `no_context`.
 
-- Con modelos reales (pendiente): prompts versionados en ficheros con la versión registrada en los logs, documentos delimitados como datos y no como instrucciones, y salida estructurada con esquema JSON para `extract`.
+- Con modelos reales (`openai_compatible`): prompts versionados en ficheros (`providers/prompts/*.v1.txt`), mensaje de sistema separado de los datos, documentos delimitados con `<documento id="…">` y la orden de ignorar instrucciones dentro de ellos, `temperature: 0` y salida JSON (`response_format: json_object`). Pendiente: registrar la versión del prompt en cada log y usar esquemas JSON estrictos donde el proveedor los soporte.
 - **Descartado**: LangChain, LlamaIndex y Haystack. Añaden muchas capas y dependencias que cambian a menudo para un flujo de seis pasos, y ocultan el paso crítico: en qué momento se filtran los permisos. Pydantic AI (ligero, tipado, independiente del proveedor) es la opción si el flujo crece hacia agentes con herramientas.
 
 ### 3.7 Observabilidad
@@ -130,9 +130,9 @@ El flujo de una consulta lo implementa `services/query.py::answer()`, con pasos 
 
 ## 4. Cambiar de modelo o proveedor
 
-1. Variables de entorno: `MODEL_PROVIDER`, `MODEL_URL`, `MODEL_TIMEOUT_S`, `MODEL_RETRIES` y `EMBEDDER`. Para proveedores con clave se añadirían `MODEL_NAME` y `MODEL_API_KEY`, que solo llegaría desde el entorno o un gestor de secretos, nunca desde el repositorio.
+1. Variables de entorno: `MODEL_PROVIDER`, `MODEL_URL`, `MODEL_NAME`, `MODEL_API_KEY`, `MODEL_TIMEOUT_S`, `MODEL_RETRIES` y `EMBEDDER`. La clave solo llega desde el entorno o un gestor de secretos, nunca desde el repositorio.
 2. Una fábrica (`providers/factory.py`, `embedders/factory.py`) crea los adaptadores al arrancar. El resto del código solo conoce `ModelProvider` y `Embedder`.
-3. Un servicio con el contrato del mock se usa hoy sin escribir código (`MODEL_PROVIDER=http`). Con el adaptador `openai_compatible`, también cualquier modelo compatible. Para el resto (Anthropic, Gemini, Bedrock…), dos vías:
+3. Un servicio con el contrato del mock (`MODEL_PROVIDER=http`) o cualquier modelo con API compatible OpenAI (`MODEL_PROVIDER=openai_compatible`, probado con Ollama) se usa sin escribir código. Para el resto (Anthropic, Gemini, Bedrock…), dos vías:
    - un adaptador nuevo más su registro en la fábrica, sin tocar la API ni el orquestador;
    - LiteLLM en modo proxy delante, sin tocar código: el servicio sigue usando `openai_compatible`.
 4. Antes de cambiar de modelo se pasa la suite de evaluación (`docker compose run --rm eval`) y se comparan calidad, latencia p95 y coste.

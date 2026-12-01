@@ -1,5 +1,6 @@
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,8 +18,11 @@ class Settings(BaseSettings):
     postgres_host: str = "localhost"
     postgres_port: int = 5432
 
-    model_provider: Literal["mock", "http"] = "mock"
+    model_provider: Literal["mock", "http", "openai_compatible"] = "mock"
     model_url: str = "http://localhost:9000"
+    # Solo para openai_compatible. La clave nunca tiene valor por defecto ni va al repositorio.
+    model_name: str = ""
+    model_api_key: SecretStr | None = None
     model_timeout_s: float = 2.0
     # Reintentos adicionales tras el primer intento, solo para llamadas sin efectos secundarios.
     model_retries: int = 1

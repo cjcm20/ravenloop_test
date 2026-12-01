@@ -12,4 +12,9 @@ def build_provider(settings: Settings) -> ModelProvider:
         from app.providers.http import HttpProvider
 
         return HttpProvider(settings.model_url, settings.model_timeout_s)
+    if settings.model_provider == "openai_compatible":
+        from app.providers.openai_compatible import OpenAICompatibleProvider
+
+        api_key = settings.model_api_key.get_secret_value() if settings.model_api_key else None
+        return OpenAICompatibleProvider(settings.model_url, settings.model_name, api_key, settings.model_timeout_s)
     raise ValueError(f"MODEL_PROVIDER desconocido: {settings.model_provider}")

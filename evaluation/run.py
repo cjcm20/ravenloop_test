@@ -230,7 +230,7 @@ def report(model_run: Run, baseline_run: Run, ingest: dict) -> str:
 
     lines += [
         "",
-        "| Métrica | Modelo (mock) | Línea base sin modelo |",
+        f"| Métrica | Modelo ({settings.model_provider} {settings.model_name}".rstrip() + ") | Línea base sin modelo |",
         "|---|---|---|",
         f"| Casos correctos (12) | {model['correct_all']}/12 | {baseline['correct_all']}/12 |",
         f"| Casos de respuesta correctos | {model['correct_quality']}/{model['quality_cases']} "
