@@ -26,6 +26,7 @@ FROM base AS test
 
 USER root
 RUN pip install -r requirements/dev.txt
+COPY data/ data/
 COPY tests/ tests/
 USER app
 

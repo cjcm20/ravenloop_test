@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     model_provider: Literal["mock", "http"] = "mock"
     model_url: str = "http://localhost:9000"
     model_timeout_s: float = 2.0
+    # Reintentos adicionales tras el primer intento, solo para llamadas sin efectos secundarios.
+    model_retries: int = 1
 
     embedder: Literal["hashing"] = "hashing"
 
