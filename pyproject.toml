@@ -1,0 +1,13 @@
+[project]
+name = "ravenloop"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+# Raíces de import: el código vive en src/ y el mock en mock-model/.
+# pytest y el editor (Pylance/Pyright) las usan para resolver "app" y "mock_model".
+[tool.pytest.ini_options]
+pythonpath = ["src", "mock-model"]
+testpaths = ["tests"]
+
+[tool.pyright]
+extraPaths = ["src", "mock-model"]

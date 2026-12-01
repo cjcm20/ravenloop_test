@@ -1,0 +1,10 @@
+.git
+.claude
+.venv
+.env
+.env.*
+**/__pycache__
+**/*.pyc
+.pytest_cache
+*.docx
+review

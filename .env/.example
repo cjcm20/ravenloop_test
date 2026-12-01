@@ -1,0 +1,17 @@
+# Valores de ejemplo para desarrollo local. docker compose los carga siempre;
+# .env/.dev (no versionado) los sobrescribe. No uses estos valores fuera de tu máquina.
+
+# PostgreSQL
+POSTGRES_USER=ravenloop
+POSTGRES_PASSWORD=solo-desarrollo-local
+POSTGRES_DB=ravenloop
+# Dentro de docker compose siempre es "postgres"; fuera de Docker, "localhost".
+POSTGRES_HOST=postgres
+POSTGRES_PORT=5432
+
+# Modelo: mock (en proceso) | http (servidor con el contrato del mock)
+MODEL_PROVIDER=http
+MODEL_URL=http://mock-model:9000
+MODEL_TIMEOUT_S=2.0
+
+HEALTH_TIMEOUT_S=1.0

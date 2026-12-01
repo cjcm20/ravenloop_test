@@ -1,9 +1,9 @@
 # Asistente de IA, entorno virtual y secretos
 .claude/
 .venv/
-.env
-.env.*
-!.env.example
+# .env/ guarda la configuración local; solo se versiona el ejemplo.
+.env/*
+!.env/.example
 
 # Python
 __pycache__/
