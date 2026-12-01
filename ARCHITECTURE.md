@@ -1,16 +1,14 @@
 # Arquitectura
 
-> Estado: borrador. Los riesgos y el ADR se completan al final.
-
 ## 1. Visión general
 
 Plataforma modular que ingiere documentos de fuentes abiertas (noticias, informes, feeds de amenazas), extrae entidades y relaciones, y responde preguntas citando sus fuentes. Garantías principales:
 
-- **Permisos por documento**: cada documento tiene una lista de grupos con permiso de lectura. El filtro se aplica en la propia consulta SQL de búsqueda, **antes** de llamar al modelo: el modelo nunca ve texto que el grupo no puede leer.
-- **Trazabilidad**: toda respuesta indica los `doc_id` y el fragmento que la respaldan, o marca `no_support: true`.
+- **Permisos por documento**: cada documento tiene una lista de grupos con permiso de lectura. El filtro se aplica en la propia consulta SQL de búsqueda, **antes** de llamar al modelo: el modelo nunca ve texto que el grupo no puede leer (ADR-001).
+- **Trazabilidad**: toda respuesta indica los `doc_id` y la frase que la respaldan, o marca `no_support: true`. Cada entidad y relación conserva el documento del que sale.
 - **Modelo intercambiable**: el proveedor de modelo y el de embeddings se eligen por configuración, detrás de interfaces únicas.
 - **Continuidad**: si el modelo falla, se responde con una línea base extractiva sin LLM y el servicio se declara `degraded`.
-- **Sin conexión por defecto**: con el mock y el embedder `hashing` todo funciona sin red. Los proveedores en la nube son opcionales.
+- **Sin conexión por defecto**: con el mock y el embedder `hashing` todo funciona sin red.
 
 Este documento distingue lo que **implementa esta entrega** (prueba de concepto, PoC) de la **evolución propuesta**, que no está implementada.
 
@@ -23,18 +21,18 @@ flowchart LR
     C -->|GET /health| API
 
     subgraph Servicio
-      API[API FastAPI<br/>validación del contrato]
+      API[API FastAPI<br/>validación del contrato<br/>errores uniformes]
       ING[Ingesta<br/>idempotencia id + hash]
       ORQ[Orquestador<br/>permisos → búsqueda → generación → validación]
       IDX[Búsqueda híbrida<br/>texto completo + pgvector<br/>filtro de grupo en SQL]
-      EMB[Embedder<br/>hashing / MiniLM ONNX]
-      MAL[Acceso a modelos<br/>ModelProvider]
+      EMB[Embedder<br/>hashing]
+      MAL[Acceso a modelos<br/>ModelProvider<br/>timeout y reintentos]
       FB[Línea base extractiva<br/>sin LLM]
-      OBS[Observabilidad<br/>logs JSON]
+      OBS[Observabilidad<br/>logs JSON + request_id]
     end
 
     DB[(PostgreSQL + pgvector<br/>documentos, permisos, fragmentos,<br/>entidades, relaciones)]
-    M[Modelo<br/>mock / HTTP / compatible OpenAI]
+    M[Modelo<br/>mock en proceso o por HTTP]
 
     API --> ING
     ING --> MAL
@@ -51,14 +49,14 @@ flowchart LR
 
 | Componente | Esta entrega (PoC) | Evolución (no implementado) |
 |---|---|---|
-| API | FastAPI async + pydantic | Detrás de una pasarela con autenticación (OIDC) que fija el grupo del usuario |
+| API | FastAPI async + pydantic; errores con el esquema del contrato | Detrás de una pasarela con autenticación (OIDC) que fija el grupo del usuario |
 | Ingesta | Síncrona dentro de la petición | Cola + workers (ver §3.2) |
-| Almacenamiento | PostgreSQL + pgvector en docker compose | PostgreSQL gestionado o en alta disponibilidad, con réplicas de lectura |
-| Indexación | Texto completo (`tsvector`, español) + similitud vectorial, fusionados en una consulta SQL con el filtro de grupo | Índices HNSW, fragmentación adaptada a documentos largos |
-| Embeddings | `hashing` (sin dependencias) y `minilm` (ONNX dentro de la imagen) | Modelo de embeddings servido aparte, compartido entre servicios |
+| Almacenamiento | PostgreSQL 17 + pgvector en docker compose | PostgreSQL gestionado o en alta disponibilidad, con réplicas de lectura |
+| Indexación | Texto completo (`tsvector`, español) + similitud vectorial, fusionados con RRF en una consulta SQL con el filtro de grupo | Fragmentación adaptada a documentos largos; ajuste de la búsqueda vectorial filtrada a gran escala |
+| Embeddings | `hashing` (sin dependencias, determinista) | `minilm` (MiniLM en ONNX dentro de la imagen); modelo de embeddings servido aparte |
 | Orquestación | Función `answer()` propia | Igual; Pydantic AI si el flujo crece hacia agentes con herramientas |
-| Modelos | `mock`, `http` y `openai_compatible` | LiteLLM en modo proxy como pasarela hacia cualquier proveedor |
-| Observabilidad | Logs JSON estructurados | Langfuse alojado en local (trazas, coste, datasets de evaluación) |
+| Modelos | `mock` (en proceso) y `http` (contrato del mock) | `openai_compatible` (Ollama, vLLM o nube); LiteLLM en modo proxy |
+| Observabilidad | Logs JSON con `request_id`, cabecera `X-Answer-Mode`, `/health` | Métricas y alertas (EVALUATION.md §5); Langfuse alojado en local |
 
 ## 3. Decisiones clave
 
@@ -66,7 +64,7 @@ flowchart LR
 - **Elegido**: PostgreSQL con `pgvector`, también en la PoC. Documentos, permisos, fragmentos con su vector, entidades y relaciones en la misma base.
 - **Por qué**:
   - Un único sistema que operar on-premise y en la nube.
-  - El filtro de permisos y la búsqueda ocurren en la misma consulta: aunque el código Python tenga un fallo, la base no devuelve documentos no autorizados.
+  - El filtro de permisos y la búsqueda ocurren en la misma consulta (ADR-001).
   - Transacciones e `INSERT ... ON CONFLICT` para la idempotencia.
   - Con el volumen esperado, las relaciones caben como tabla de aristas.
 - **Descartado**:
@@ -77,80 +75,119 @@ flowchart LR
   - SQLite o índices en memoria: no soportan varias réplicas del servicio ni búsqueda vectorial nativa.
 
 ### 3.2 Mensajería
-- **PoC**: ingesta síncrona. 500 docs/min son unos 8 docs/s, asumibles sin cola con el mock.
-- **Evolución**: cola con entrega al menos una vez (NATS JetStream o Redis Streams) y workers de extracción. La idempotencia por `id` + hash del contenido hace que una reentrega no duplique efectos.
+- **PoC**: ingesta síncrona. Con el mock se ingieren unos 4200 documentos por minuto en secuencial (EVALUATION.md).
+- **Evolución**: con un LLM real la extracción tarda segundos por documento y llegar a 500 por minuto exige paralelizar: cola con entrega al menos una vez (NATS JetStream o Redis Streams) y workers de extracción. La idempotencia por `id` hace que una reentrega no duplique efectos.
 - **Descartado**: Kafka, por el peso operativo para este volumen.
 
 ### 3.3 Modelo de datos
-- `documents(id PK, title, text, content_hash, extraction_status, created_at)`
+- `groups(name, description)`: grupos válidos. Un grupo desconocido recibe 403 en `/query` y 400 en la ingesta.
+- `documents(id, title, text, content_hash, extraction_status, created_at)`: `extraction_status` es `model` o `fallback` (entidades de las regex de respaldo).
 - `document_groups(doc_id, group_name)`: permisos, una fila por grupo con permiso de lectura.
-- `chunks(doc_id, position, text, tsv, embedding vector(384), embedder)`: fragmentos indexados. `tsv` es la columna de texto completo; `embedder` indica con qué embedder se generó el vector.
+- `chunks(doc_id, position, text, tsv, embedding vector(384), embedder)`: el título (posición 0) y una frase por fragmento. `tsv` es la columna de texto completo; `embedder` indica con qué embedder se generó el vector.
 - `entities(doc_id, text, type)` y `relations(doc_id, source, predicate, target)`: cada entidad y relación conserva su `doc_id` para la trazabilidad.
 - La unidad de multi-tenancy es el grupo. Toda lectura de contenido pasa por un `JOIN` con `document_groups`.
 
 ### 3.4 Embeddings
-- Interfaz `Embedder`, elegida con `EMBEDDER`:
-  - `hashing`: cada palabra se proyecta en un vector de 384 posiciones y se normaliza. Sin red ni dependencias y siempre con el mismo resultado; es la de los tests. Solo encuentra palabras compartidas, no sinónimos.
-  - `minilm`: modelo MiniLM en ONNX con `fastembed` (sin PyTorch), metido en la imagen al construirla para funcionar sin conexión. Preferencia por el modelo multilingüe (los documentos están en español), siempre que la imagen quede por debajo de 500 MB.
-- Ambos producen 384 dimensiones: una sola columna `vector(384)`.
-- Los vectores de embedders distintos no son comparables. Se guarda el embedder de cada fragmento y cambiar de embedder exige volver a indexar.
-- **Búsqueda híbrida**: el ranking de texto completo y el vectorial se combinan con *Reciprocal Rank Fusion* en SQL. El texto completo compensa las limitaciones de `hashing`; el vector, las de las coincidencias exactas.
+- Interfaz `Embedder`, elegida con `EMBEDDER`. Implementado: `hashing`. Cada palabra (en minúsculas, sin tildes ni palabras vacías) se proyecta en una de 384 posiciones con `blake2b` y el vector se normaliza. Sin red ni dependencias y siempre con el mismo resultado, también entre reinicios. Solo encuentra palabras compartidas, no sinónimos.
+- Previsto: `minilm`, modelo MiniLM en ONNX con `fastembed` (sin PyTorch) metido en la imagen al construirla, preferiblemente multilingüe porque los documentos están en español, siempre que la imagen quede por debajo de 500 MB. También produce 384 dimensiones.
+- Los vectores de embedders distintos no son comparables: se guarda el embedder de cada fragmento y cambiar de embedder exige volver a indexar.
+- **Búsqueda híbrida**: el ranking de texto completo (con semántica "alguna palabra", no "todas") y el vectorial se combinan con *Reciprocal Rank Fusion* (k = 60) en SQL. El texto completo compensa las limitaciones de `hashing`; el vector, las de las coincidencias exactas. Una pregunta sin palabras útiles da el vector cero y solo usa el texto completo.
 
 ### 3.5 Capa de acceso a modelos
-- Interfaz `ModelProvider` con `extract`, `generate` y `health`, la misma del mock.
+- Interfaz `ModelProvider` con `extract`, `generate` y `health`, la misma del mock pero asíncrona.
 - Adaptadores, elegidos con `MODEL_PROVIDER`:
 
-| Adaptador | Cubre |
-|---|---|
-| `mock` | El modelo de la prueba, ejecutado dentro del servicio |
-| `http` | Cualquier servicio con el contrato del mock (`/v1/extract`, `/v1/generate`, `/v1/health`) |
-| `openai_compatible` | En local: Ollama, vLLM, llama.cpp, LM Studio, TGI. En la nube: cualquier proveedor con API compatible. También LiteLLM proxy |
+| Adaptador | Cubre | Estado |
+|---|---|---|
+| `mock` | El modelo de la prueba, ejecutado dentro del servicio | Implementado |
+| `http` | Cualquier servicio con el contrato del mock (`/v1/extract`, `/v1/generate`, `/v1/health`) | Implementado |
+| `openai_compatible` | En local: Ollama, vLLM, llama.cpp, LM Studio, TGI. En la nube: cualquier proveedor con API compatible. También LiteLLM proxy | Previsto |
 
 - "Compatible OpenAI" es el formato de API que se ha convertido en estándar de facto; no implica usar OpenAI.
-- Toda salida del modelo se valida contra el esquema (pydantic) sea cual sea el proveedor: los tipos de entidad desconocidos pasan a `OTHER` y los `doc_ids` que no estaban en el contexto autorizado se ignoran.
+- Toda llamada pasa por `call_with_retries`: timeout (`MODEL_TIMEOUT_S`), reintentos con espera creciente (`MODEL_RETRIES`) y cualquier fallo del proveedor convertido en `ModelUnavailable`. Solo se usa para `extract` y `generate`, que no tienen efectos secundarios.
+- Toda salida del modelo se valida sea cual sea el proveedor:
+  - extracción: tipos desconocidos → `OTHER`; elementos mal formados y entidades o relaciones cuyo texto no aparece en el documento se descartan;
+  - generación: los `doc_ids` que no estaban en el contexto autorizado se ignoran; sin citas válidas se devuelve un mensaje fijo de "sin respaldo".
 
 ### 3.6 Gestión de la IA sin frameworks de orquestación
-El flujo de una consulta lo implementa una función `answer()` propia, con pasos explícitos:
+El flujo de una consulta lo implementa `services/query.py::answer()`, con pasos explícitos:
 
-1. Validar la entrada y el grupo (403 si el grupo no existe).
-2. Buscar en SQL con el filtro de permisos.
-3. Montar el contexto con un límite de tamaño, marcando el texto de cada documento como datos y no como instrucciones (defensa contra la inyección de prompts).
-4. Generar con el modelo: timeout, reintentos con espera creciente (es una lectura, sin efectos secundarios).
-5. Validar la salida: esquema, `doc_ids` dentro del contexto autorizado, y que el fragmento citado exista en el documento.
-6. Si el modelo falla, responder con la línea base extractiva y marcar la respuesta con la cabecera `X-Answer-Mode: fallback`.
+1. Validar la entrada (400) y el grupo (403).
+2. Buscar en SQL con el filtro de permisos y recuperar el texto completo de los documentos autorizados.
+3. Montar el contexto con un límite (`CONTEXT_MAX_DOCS`, `CONTEXT_MAX_CHARS`). Si no hay documentos relevantes, no se llama al modelo.
+4. Generar con timeout y reintentos.
+5. Validar la salida: forma, citas dentro del contexto y frase del documento que respalda la respuesta (`snippet`).
+6. Si el modelo falla o su salida no es válida, responder con la línea base extractiva. La cabecera `X-Answer-Mode` indica `model`, `fallback` o `no_context`.
 
-- Los prompts se guardan versionados en ficheros; la versión queda en los logs de cada respuesta.
-- Con modelos reales, `extract` pide JSON conforme a un esquema. Si no lo cumple, se reintenta una vez y después se usan las regex de respaldo.
+- Con modelos reales (pendiente): prompts versionados en ficheros con la versión registrada en los logs, documentos delimitados como datos y no como instrucciones, y salida estructurada con esquema JSON para `extract`.
 - **Descartado**: LangChain, LlamaIndex y Haystack. Añaden muchas capas y dependencias que cambian a menudo para un flujo de seis pasos, y ocultan el paso crítico: en qué momento se filtran los permisos. Pydantic AI (ligero, tipado, independiente del proveedor) es la opción si el flujo crece hacia agentes con herramientas.
 
 ### 3.7 Observabilidad
-- **PoC**: logs JSON por petición con `request_id`, `user`, `group`, `doc_ids`, modo de respuesta (`llm` o `fallback`), latencia y versión del prompt.
-- **Evolución**: Langfuse alojado en local (trazas por paso, tokens, coste, datasets de evaluación). Descartado en la PoC por su peso (unos seis contenedores).
+- **PoC**: logs JSON de una línea con `request_id` por petición (devuelto en `X-Request-ID`), usuario, grupo, `doc_ids`, modo de respuesta y latencia. Nunca el texto de preguntas ni documentos. `/health` con el estado de la base y del modelo.
+- **Evolución**: métricas y alertas (tasa de respaldo, de "sin respaldo", latencia p95; ver EVALUATION.md §5) y trazas por paso con OpenTelemetry o Langfuse alojado en local. Langfuse se descartó en la PoC por su peso (unos seis contenedores).
 - Las trazas contendrían texto de documentos restringidos: el acceso a la herramienta debe limitarse o el contenido enmascararse.
-- La observabilidad nunca rompe una petición: los envíos son no bloqueantes y sus fallos se ignoran.
+- La observabilidad nunca debe romper una petición: los envíos deben ser no bloqueantes y sus fallos ignorarse.
 
 ## 4. Cambiar de modelo o proveedor
 
-1. Variables de entorno: `MODEL_PROVIDER`, `MODEL_URL`, `MODEL_NAME`, `MODEL_API_KEY`, `EMBEDDER`. La clave solo llega desde el entorno o un gestor de secretos, nunca desde el repositorio.
-2. Una fábrica crea los adaptadores al arrancar. El resto del código solo conoce `ModelProvider` y `Embedder`.
-3. Cualquier modelo con API compatible OpenAI se usa sin escribir código. Para el resto (Anthropic, Gemini, Bedrock…), dos vías:
+1. Variables de entorno: `MODEL_PROVIDER`, `MODEL_URL`, `MODEL_TIMEOUT_S`, `MODEL_RETRIES` y `EMBEDDER`. Para proveedores con clave se añadirían `MODEL_NAME` y `MODEL_API_KEY`, que solo llegaría desde el entorno o un gestor de secretos, nunca desde el repositorio.
+2. Una fábrica (`providers/factory.py`, `embedders/factory.py`) crea los adaptadores al arrancar. El resto del código solo conoce `ModelProvider` y `Embedder`.
+3. Un servicio con el contrato del mock se usa hoy sin escribir código (`MODEL_PROVIDER=http`). Con el adaptador `openai_compatible`, también cualquier modelo compatible. Para el resto (Anthropic, Gemini, Bedrock…), dos vías:
    - un adaptador nuevo más su registro en la fábrica, sin tocar la API ni el orquestador;
    - LiteLLM en modo proxy delante, sin tocar código: el servicio sigue usando `openai_compatible`.
-4. Antes de cambiar de modelo se pasa la suite de evaluación (EVALUATION.md) y se comparan calidad, latencia p95 y coste.
+4. Antes de cambiar de modelo se pasa la suite de evaluación (`docker compose run --rm eval`) y se comparan calidad, latencia p95 y coste.
 
 ## 5. Modos de despliegue
 
 | Modo | Modelo | Embeddings | Observabilidad |
 |---|---|---|---|
-| Sin conexión (obligatorio) | mock u Ollama/vLLM local | `hashing` o `minilm` dentro de la imagen | Logs JSON; Langfuse local en el futuro |
+| Sin conexión (obligatorio) | mock u Ollama/vLLM local | `hashing` (o `minilm` dentro de la imagen) | Logs JSON; Langfuse local en el futuro |
 | Con conexión (opcional) | Proveedores en la nube con su clave | Igual, o un servicio externo | Plataformas en la nube |
 
-Si falta la red en el modo con conexión, el servicio pasa al respaldo en lugar de fallar. Usar proveedores en la nube implica enviar documentos a terceros (ver riesgos de soberanía).
+Si falta la red en el modo con conexión, el servicio pasa al respaldo en lugar de fallar. Usar proveedores en la nube implica enviar documentos a terceros (ver §6, soberanía).
 
 ## 6. Riesgos y mitigaciones
 
-_Pendiente: licencias, dependencias, soberanía y coste._
+| Riesgo | Descripción | Mitigación |
+|---|---|---|
+| **Licencias** | Una dependencia copyleft de red (AGPL) obligaría a publicar el código del servicio; algunos modelos tienen licencias que restringen el uso comercial o el número de usuarios. | Todas las dependencias actuales son permisivas (MIT, BSD, Apache-2.0; ver SECURITY.md S3). Revisión de licencia antes de añadir dependencias o modelos. PostgreSQL y pgvector usan la licencia PostgreSQL. |
+| **Dependencias** | Paquetes comprometidos o vulnerables; imágenes base que cambian bajo la misma etiqueta; frameworks de LLM que cambian rápido. | 8 dependencias directas con versión exacta, sin frameworks de orquestación; `pip-audit` sin vulnerabilidades conocidas. Pendiente: hashes, imágenes por digest y auditoría en CI (SECURITY.md S1-S4). |
+| **Dependencia de proveedor** | Un proveedor de modelo cambia precios, condiciones o comportamiento, o deja de dar servicio. | Interfaz `ModelProvider` y adaptadores; modelo local como alternativa; evaluación repetible para comparar antes de cambiar; respaldo sin modelo. |
+| **Soberanía** | Enviar documentos restringidos a un modelo en la nube los saca del perímetro de la organización y de su jurisdicción. | El modo por defecto no tiene red. Un proveedor en la nube requiere configuración explícita; recomendación: solo con contrato sin retención ni entrenamiento, o solo para grupos con documentos públicos. Todo el almacenamiento es PostgreSQL on-premise o en la nube elegida. |
+| **Coste** | El coste del modelo crece con el tamaño del contexto y el volumen; los reintentos lo multiplican. | Límite de contexto (`CONTEXT_MAX_CHARS`); sin documentos relevantes no se llama al modelo; un solo reintento; coste por respuesta correcta medido en la evaluación (≈ 0,044 USD por 1000 con el precio supuesto). Modelo local para volumen alto. |
+| **Calidad** | Un modelo que responde con falso respaldo (C10 en EVALUATION.md) o inventa entidades. | Validación de citas y de entidades contra el texto; línea base como referencia; repetir la evaluación con el modelo real antes de sustituir el mock. |
+| **Autenticación** | El contrato recibe el grupo en el cuerpo sin autenticación (SECURITY.md A2, A7). | Pasarela con OIDC que fija el grupo a partir de un token firmado; ingesta solo con credenciales de servicio. |
+| **Escala** | La búsqueda vectorial con filtro puede perder resultados relevantes cuando el grupo solo puede leer una fracción pequeña de los fragmentos. | Con este volumen no aplica. A escala: escaneo iterativo del índice HNSW de pgvector, o particionar por grupo si los grupos son muy desiguales. |
 
 ## 7. ADR-001: control de acceso antes de la búsqueda y la generación
 
-_Pendiente._
+- **Estado**: aceptada e implementada.
+- **Fecha**: 1 de diciembre de 2026.
+
+### Contexto
+La plataforma es multi-tenant con permisos por documento: el grupo `externo` solo puede leer documentos públicos y `soc` puede leer todos. Una respuesta se redacta a partir de los documentos que se le dan al modelo. Si el modelo recibe un documento, cualquier parte de ese documento puede acabar en la respuesta, aunque después no se cite. Es justo el fallo del PR revisado (REVIEW.md, problema 2): buscar en todo, generar y quitar las fuentes no autorizadas al final.
+
+### Decisión
+El filtro de permisos se aplica **dentro de la consulta SQL de búsqueda**: los fragmentos candidatos solo salen de documentos del grupo (`JOIN` con `document_groups` en las dos ramas de la búsqueda híbrida). El texto completo que se pasa al modelo se vuelve a pedir con el mismo filtro. El modelo no recibe nunca texto que el grupo no puede leer, y cualquier cita a un documento que no estaba en su contexto se descarta.
+
+### Alternativas consideradas
+| Alternativa | Por qué se descarta |
+|---|---|
+| Filtrar las fuentes después de generar (el PR revisado) | El contenido no autorizado ya está en la respuesta. Es una fuga, no un control. |
+| Buscar en todo y filtrar en Python antes de generar | No hay fuga, pero un fallo en ese código la produce, y los resultados no autorizados desplazan a los autorizados (con `k` fijo, `externo` puede quedarse sin contexto). |
+| Un índice o esquema por grupo | Aislamiento fuerte, pero un documento visible para varios grupos se duplica, y cambiar sus permisos exige reindexar. No escala bien con muchos grupos. |
+| Seguridad a nivel de fila de PostgreSQL (RLS) | Válida y complementaria: la base aplicaría el filtro aunque una consulta lo olvidara. No se implementa en la PoC por tiempo; es la siguiente capa de defensa propuesta. |
+
+### Consecuencias
+- **Positivas**:
+  - La garantía no depende del modelo ni del prompt: aunque una inyección de instrucciones tuviera éxito, el modelo no tiene documentos de otros grupos que revelar.
+  - Los grupos con menos permisos reciben los mejores resultados de *sus* documentos.
+  - Cambiar los permisos de un documento es actualizar `document_groups`, sin reindexar.
+- **Negativas**:
+  - Cada consulta de búsqueda debe incluir el filtro; un SQL nuevo sin él sería una fuga (motivo para añadir RLS).
+  - La búsqueda vectorial filtrada puede perder resultados a gran escala (ver §6, escala).
+  - La garantía solo es tan fuerte como la identificación del grupo: hoy el grupo viene del cuerpo de la petición (SECURITY.md A2).
+
+### Verificación
+- `tests/test_query.py`: `test_external_group_never_sees_soc_content` (4 secretos del SOC), `test_model_only_receives_authorized_documents` (registra el contexto que recibe el modelo), `test_model_citing_unauthorized_document_is_ignored` y `test_model_down_still_respects_permissions`.
+- Evaluación: casos C11 y C12, sin fugas en el sistema con modelo ni en la línea base.
