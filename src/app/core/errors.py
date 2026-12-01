@@ -1,0 +1,66 @@
+"""Todas las respuestas de error siguen el esquema Error del contrato: {"error", "detail"?}."""
+
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.schemas.error import Error
+
+logger = logging.getLogger(__name__)
+
+# Códigos de error estables para los clientes; el texto de "detail" puede cambiar.
+_HTTP_ERROR_CODES = {404: "not_found", 405: "method_not_allowed"}
+
+
+class AppError(Exception):
+    """Error esperado de la aplicación: se devuelve tal cual al cliente."""
+
+    def __init__(self, status_code: int, error: str, detail: str | None = None) -> None:
+        super().__init__(detail or error)
+        self.status_code = status_code
+        self.error = error
+        self.detail = detail
+
+
+def _response(status_code: int, error: str, detail: str | None = None) -> JSONResponse:
+    body = Error(error=error, detail=detail).model_dump(exclude_none=True)
+    return JSONResponse(status_code=status_code, content=body)
+
+
+def _describe_validation(exc: RequestValidationError) -> str:
+    """Campo y motivo de cada error, sin repetir la entrada (puede ser larga o sensible)."""
+    parts = []
+    for err in exc.errors():
+        location = ".".join(str(part) for part in err["loc"] if part != "body")
+        parts.append(f"{location}: {err['msg']}" if location else err["msg"])
+    return "; ".join(parts)
+
+
+async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    # El contrato usa 400 para entradas inválidas; FastAPI devolvería 422.
+    return _response(400, "invalid_request", _describe_validation(exc))
+
+
+async def _app_error(request: Request, exc: AppError) -> JSONResponse:
+    return _response(exc.status_code, exc.error, exc.detail)
+
+
+async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+    error = _HTTP_ERROR_CODES.get(exc.status_code, "http_error")
+    return _response(exc.status_code, error, str(exc.detail))
+
+
+async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+    # El detalle queda en el log; al cliente no se le filtran trazas ni datos internos.
+    logger.exception("Error no controlado en %s %s", request.method, request.url.path)
+    return _response(500, "internal_error")
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(AppError, _app_error)
+    app.add_exception_handler(StarletteHTTPException, _http_error)
+    app.add_exception_handler(Exception, _unexpected_error)
