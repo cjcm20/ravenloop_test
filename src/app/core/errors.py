@@ -12,7 +12,7 @@ from app.schemas.error import Error
 logger = logging.getLogger(__name__)
 
 # Códigos de error estables para los clientes; el texto de "detail" puede cambiar.
-_HTTP_ERROR_CODES = {404: "not_found", 405: "method_not_allowed"}
+_HTTP_ERROR_CODES = {400: "invalid_request", 404: "not_found", 405: "method_not_allowed"}
 
 
 class AppError(Exception):

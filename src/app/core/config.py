@@ -25,6 +25,13 @@ class Settings(BaseSettings):
 
     embedder: Literal["hashing"] = "hashing"
 
+    # Consulta
+    retrieval_top_k: int = 8
+    context_max_docs: int = 5
+    context_max_chars: int = 12_000
+    # Si el modelo falla: True responde con la línea base; False devuelve 503 (fuera del contrato).
+    fallback_enabled: bool = True
+
     health_timeout_s: float = 1.0
 
     @property

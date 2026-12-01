@@ -18,4 +18,11 @@ MODEL_RETRIES=1
 # Embeddings: hashing (sin dependencias, determinista)
 EMBEDDER=hashing
 
+# Consulta
+RETRIEVAL_TOP_K=8
+CONTEXT_MAX_DOCS=5
+CONTEXT_MAX_CHARS=12000
+# true: si el modelo falla responde la línea base; false: 503 (fuera del contrato)
+FALLBACK_ENABLED=true
+
 HEALTH_TIMEOUT_S=1.0
