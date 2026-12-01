@@ -1,0 +1,9 @@
+{
+  "id": "D06",
+  "title": "Feed de amenazas semanal (resumen público)",
+  "text": "Esta semana se observaron 120 dominios de phishing nuevos y un aumento del 15 % en campañas de suplantación de proveedores logísticos. No se atribuyen a ningún actor concreto.",
+  "groups": [
+    "soc",
+    "externo"
+  ]
+}

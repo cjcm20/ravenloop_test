@@ -1,0 +1,9 @@
+{
+  "id": "D08",
+  "title": "Guía pública de copias de seguridad",
+  "text": "Se recomienda la regla 3-2-1: tres copias, en dos soportes distintos y una fuera de las instalaciones. Las copias deben probarse mediante restauraciones periódicas.",
+  "groups": [
+    "soc",
+    "externo"
+  ]
+}

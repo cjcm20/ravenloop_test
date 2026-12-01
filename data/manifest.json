@@ -1,0 +1,110 @@
+{
+  "groups": {
+    "soc": "Acceso a todos los documentos",
+    "externo": "Solo documentos públicos"
+  },
+  "documents": [
+    {
+      "id": "D01",
+      "title": "Informe de actividad del actor Cuervo Azul",
+      "groups": [
+        "soc"
+      ],
+      "file": "D01.json"
+    },
+    {
+      "id": "D02",
+      "title": "Análisis del malware LoboGris",
+      "groups": [
+        "soc"
+      ],
+      "file": "D02.json"
+    },
+    {
+      "id": "D03",
+      "title": "Boletín público: buenas prácticas ante phishing",
+      "groups": [
+        "soc",
+        "externo"
+      ],
+      "file": "D03.json"
+    },
+    {
+      "id": "D04",
+      "title": "Noticia: ataque a una naviera",
+      "groups": [
+        "soc",
+        "externo"
+      ],
+      "file": "D04.json"
+    },
+    {
+      "id": "D05",
+      "title": "Informe interno: contactos de respuesta a incidentes",
+      "groups": [
+        "soc"
+      ],
+      "file": "D05.json"
+    },
+    {
+      "id": "D06",
+      "title": "Feed de amenazas semanal (resumen público)",
+      "groups": [
+        "soc",
+        "externo"
+      ],
+      "file": "D06.json"
+    },
+    {
+      "id": "D07",
+      "title": "Análisis del actor Zorro Plata",
+      "groups": [
+        "soc"
+      ],
+      "file": "D07.json"
+    },
+    {
+      "id": "D08",
+      "title": "Guía pública de copias de seguridad",
+      "groups": [
+        "soc",
+        "externo"
+      ],
+      "file": "D08.json"
+    },
+    {
+      "id": "D09",
+      "title": "Informe interno: vulnerabilidad en el portal de clientes",
+      "groups": [
+        "soc"
+      ],
+      "file": "D09.json"
+    },
+    {
+      "id": "D10",
+      "title": "Noticia: nueva regulación de ciberseguridad",
+      "groups": [
+        "soc",
+        "externo"
+      ],
+      "file": "D10.json"
+    },
+    {
+      "id": "D11",
+      "title": "Perfil de la organización Nordis Corp",
+      "groups": [
+        "soc",
+        "externo"
+      ],
+      "file": "D11.json"
+    },
+    {
+      "id": "D12",
+      "title": "Informe interno: indicadores de compromiso de Zorro Plata",
+      "groups": [
+        "soc"
+      ],
+      "file": "D12.json"
+    }
+  ]
+}

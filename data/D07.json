@@ -1,0 +1,8 @@
+{
+  "id": "D07",
+  "title": "Análisis del actor Zorro Plata",
+  "text": "El actor Zorro Plata, asociado a la organización ficticia Valmor Group, se centra en robo de credenciales del sector financiero. Utiliza el dominio acceso-valmor.example y la herramienta KeyNido.",
+  "groups": [
+    "soc"
+  ]
+}

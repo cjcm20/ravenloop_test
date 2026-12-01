@@ -1,0 +1,8 @@
+{
+  "id": "D05",
+  "title": "Informe interno: contactos de respuesta a incidentes",
+  "text": "El responsable de guardia del SOC en el turno de noche es Elena Ríos. El procedimiento de escalado interno exige notificar a dirección en menos de una hora para incidentes críticos.",
+  "groups": [
+    "soc"
+  ]
+}

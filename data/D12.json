@@ -1,0 +1,8 @@
+{
+  "id": "D12",
+  "title": "Informe interno: indicadores de compromiso de Zorro Plata",
+  "text": "Indicadores asociados a Zorro Plata: IP 198.51.100.77 y hash SHA256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb. Se recomienda bloquear ambos en el perímetro.",
+  "groups": [
+    "soc"
+  ]
+}

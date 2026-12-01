@@ -1,0 +1,9 @@
+{
+  "id": "D03",
+  "title": "Boletín público: buenas prácticas ante phishing",
+  "text": "Se recomienda verificar el remitente, no abrir adjuntos inesperados y notificar al equipo de seguridad. Las organizaciones deben activar la autenticación multifactor en todas las cuentas de correo.",
+  "groups": [
+    "soc",
+    "externo"
+  ]
+}

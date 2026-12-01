@@ -1,0 +1,9 @@
+{
+  "id": "D04",
+  "title": "Noticia: ataque a una naviera",
+  "text": "La naviera ficticia Puerto Alto sufrió una interrupción de tres días por un ataque de ransomware. La empresa restauró sus sistemas desde copias de seguridad sin pagar el rescate.",
+  "groups": [
+    "soc",
+    "externo"
+  ]
+}

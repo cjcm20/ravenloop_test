@@ -1,0 +1,8 @@
+{
+  "id": "D01",
+  "title": "Informe de actividad del actor Cuervo Azul",
+  "text": "El actor Cuervo Azul, vinculado a la organización ficticia Nordis Corp, lanzó una campaña de phishing contra el sector logístico. La campaña usó el dominio facturas-nordis.example y el malware LoboGris. Se observó la IP 203.0.113.45 como servidor de mando y control.",
+  "groups": [
+    "soc"
+  ]
+}

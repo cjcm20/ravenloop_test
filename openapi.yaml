@@ -1,0 +1,119 @@
+openapi: 3.0.3
+info:
+  title: Plataforma de IA - contrato de la prueba tecnica
+  version: 1.0.0
+paths:
+  /documents:
+    post:
+      summary: Ingesta un documento
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DocumentIn'}
+      responses:
+        '201':
+          description: Documento ingerido
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DocumentOut'}
+        '400': {description: Entrada invalida, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '409': {description: Documento ya ingerido (idempotencia), content: {application/json: {schema: {$ref: '#/components/schemas/DocumentOut'}}}}
+  /query:
+    post:
+      summary: Consulta con control de permisos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/QueryIn'}
+      responses:
+        '200':
+          description: Respuesta con fuentes
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/QueryOut'}
+        '400': {description: Entrada invalida, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+        '403': {description: Grupo no autorizado, content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
+  /health:
+    get:
+      summary: Estado del servicio y del modelo
+      responses:
+        '200':
+          description: Estado
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+components:
+  schemas:
+    DocumentIn:
+      type: object
+      required: [id, title, text, groups]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        text: {type: string}
+        groups:
+          type: array
+          description: Grupos con permiso de lectura
+          items: {type: string}
+    DocumentOut:
+      type: object
+      required: [id, status]
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [ingested, already_ingested]}
+        entities:
+          type: array
+          items: {$ref: '#/components/schemas/Entity'}
+        relations:
+          type: array
+          items: {$ref: '#/components/schemas/Relation'}
+    Entity:
+      type: object
+      required: [text, type]
+      properties:
+        text: {type: string}
+        type: {type: string, enum: [ACTOR, MALWARE, IP, DOMAIN, HASH, ORG, LOCATION, OTHER]}
+    Relation:
+      type: object
+      required: [source, predicate, target]
+      properties:
+        source: {type: string}
+        predicate: {type: string}
+        target: {type: string}
+    QueryIn:
+      type: object
+      required: [user, group, question]
+      properties:
+        user: {type: string}
+        group: {type: string}
+        question: {type: string, maxLength: 4000}
+    QueryOut:
+      type: object
+      required: [answer, sources, no_support]
+      properties:
+        answer: {type: string}
+        sources:
+          type: array
+          items:
+            type: object
+            required: [doc_id]
+            properties:
+              doc_id: {type: string}
+              snippet: {type: string}
+        no_support:
+          type: boolean
+          description: true si ningun documento autorizado respalda la respuesta
+    Health:
+      type: object
+      required: [status, model]
+      properties:
+        status: {type: string, enum: [ok, degraded, down]}
+        model: {type: string, enum: [ok, unavailable]}
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+        detail: {type: string}

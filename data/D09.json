@@ -1,0 +1,8 @@
+{
+  "id": "D09",
+  "title": "Informe interno: vulnerabilidad en el portal de clientes",
+  "text": "Se identificó una inyección SQL en el portal de clientes de la empresa ficticia Aurelia Retail. El parche está previsto para la semana próxima. Hasta entonces se aplica una regla de filtrado temporal.",
+  "groups": [
+    "soc"
+  ]
+}
