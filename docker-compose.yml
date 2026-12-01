@@ -65,5 +65,26 @@ services:
       postgres:
         condition: service_healthy
 
+  # Solo con: docker compose run --rm eval
+  eval:
+    profiles: ["eval"]
+    build:
+      context: .
+      target: test
+    env_file: *env-files
+    environment:
+      POSTGRES_HOST: postgres
+      # Base propia: la evaluación la vacía al empezar.
+      POSTGRES_DB: ravenloop_eval
+      MODEL_PROVIDER: http
+      MODEL_URL: http://mock-model:9000
+      LOG_LEVEL: ERROR
+    command: ["python", "-m", "evaluation.run"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mock-model:
+        condition: service_healthy
+
 volumes:
   pgdata:

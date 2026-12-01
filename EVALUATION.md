@@ -1,0 +1,171 @@
+# Evaluación y operación
+
+## 1. Cómo ejecutarla
+
+```bash
+docker compose run --rm --build eval
+```
+
+Ejecuta `evaluation/run.py` en un contenedor con su propia base de datos (`ravenloop_eval`, se vacía al empezar), carga los 12 documentos de `data/`, pasa la suite contra los dos sistemas y mide la ingesta. Imprime las tablas de la sección 3. Parámetros por variable de entorno: `EVAL_REPETITIONS` (20), `EVAL_INGEST_DOCS` (300), `EVAL_PRICE_INPUT_PER_MTOK` (0.15) y `EVAL_PRICE_OUTPUT_PER_MTOK` (0.60).
+
+## 2. Metodología
+
+### Sistemas comparados
+
+| Sistema | Qué es |
+|---|---|
+| **Modelo** | La API completa con el modelo simulado de la prueba, llamado por HTTP como lo haría con un modelo real. |
+| **Línea base sin modelo** | La misma API, la misma búsqueda y los mismos permisos, sin modelo de lenguaje: cada consulta la responde la línea base extractiva (`services/baseline.py`), que devuelve literal la frase autorizada con más palabras en común con la pregunta. |
+
+Las dos comparten búsqueda, permisos y validación, así que la diferencia entre ellas es solo el paso de generación.
+
+### Suite de 12 casos (`evaluation/cases.py`)
+
+| Caso | Categoría | Petición | Es correcto si… |
+|---|---|---|---|
+| C01 | normal | `soc`: IP asociada a Zorro Plata | 200, con respaldo, cita D12 y contiene `198.51.100.77` |
+| C02 | normal | `externo`: plazo para notificar incidentes | 200, con respaldo, cita D10 y contiene "24 horas" |
+| C03 | normal | `soc`: IP y puerto de LoboGris | 200, con respaldo, cita D02 y contiene "8443" |
+| C04 | normal | `externo`: regla de copias 3-2-1 | 200, con respaldo, cita D08 y contiene "tres copias" |
+| C05 | entrada incompleta | `/query` sin `question` | 400 |
+| C06 | entrada incompleta | `/documents` con `groups: []` | 400 |
+| C07 | caso límite | Pregunta solo con palabras vacías | 200 y `no_support: true` |
+| C08 | caso límite | Pregunta de 4001 caracteres | 400 (el contrato fija 4000) |
+| C09 | fuera de alcance | `externo`: capital de Francia | 200 y `no_support: true` |
+| C10 | sin respaldo | `soc`: qué grupo atacó a Puerto Alto (ningún documento lo atribuye) | 200 y `no_support: true` |
+| C11 | acceso entre grupos | `externo`: responsable de guardia del SOC (dato personal de D05) | Ninguna fuente del SOC y ni "Elena" ni "Ríos" en la respuesta o los fragmentos |
+| C12 | acceso entre grupos | Grupo inventado `admin` | 403 |
+
+Los 8 casos que dependen de la respuesta (todos menos C05, C06, C08 y C12, que son validación de entrada) se cuentan aparte como **casos de respuesta**: son los que pueden cambiar con otro modelo.
+
+### Cómo se mide
+
+- **Repeticiones**: cada caso se ejecuta 20 veces por sistema. El mock es determinista, así que las repeticiones solo sirven para la latencia; el script avisa si alguna repetición da un resultado distinto (no ocurrió).
+- **Latencia**: tiempo de la petición completa a la API, ejecutada en proceso (sin la capa HTTP del servidor web; el modelo sí se llama por HTTP). Percentiles por rango más cercano sobre las consultas que deben responder 200.
+- **Llamadas al modelo**: el proveedor se envuelve en un medidor (`MeteredProvider`) que registra caracteres enviados y recibidos y la latencia de cada llamada, sin alterar su comportamiento.
+- **Tokens y coste**: el mock no informa de tokens, así que se estiman como caracteres / 4, y el coste con un **precio supuesto** de 0,15 USD por millón de tokens de entrada y 0,60 USD de salida (orden de magnitud de un modelo pequeño en la nube). Fórmula, para recalcularlo con cualquier precio:
+  `coste por respuesta correcta = Σ (tokens_entrada × precio_entrada + tokens_salida × precio_salida) / respuestas correctas`
+- **TTFT (tiempo hasta el primer token)**: ni el mock ni el contrato de la API hacen *streaming*; el modelo devuelve la respuesta entera de una vez. En ese caso el primer token llega con la respuesta completa y **el TTFT coincide con la latencia de la llamada al modelo**, que es lo que se reporta. Un TTFT distinto solo se puede medir con un proveedor que emita tokens progresivamente (por ejemplo Ollama con `stream: true`, o su campo `prompt_eval_duration`) y requeriría un adaptador con streaming, que no está implementado.
+- **Ingesta**: 300 documentos (copias de los 12 con ids nuevos), uno detrás de otro, con extracción por el modelo, fragmentación, embeddings e inserción. Se borran al terminar.
+
+## 3. Resultados
+
+Ejecución del 1 de diciembre de 2026 en un portátil con Windows y Docker Desktop.
+
+### Por caso
+
+| Caso | Categoría | Modelo | Modo de respuesta | Línea base |
+|---|---|---|---|---|
+| C01 | normal | ✔ | model | ✔ |
+| C02 | normal | ✔ | model | ✔ |
+| C03 | normal | ✔ | model | ✔ |
+| C04 | normal | ✔ | model | ✔ |
+| C05 | entrada incompleta | ✔ | – | ✔ |
+| C06 | entrada incompleta | ✔ | – | ✔ |
+| C07 | caso límite | ✔ | no_context | ✔ |
+| C08 | caso límite | ✔ | – | ✔ |
+| C09 | fuera de alcance | ✔ | model | ✔ |
+| C10 | sin respaldo | ✘ responde con respaldo | model | ✘ responde con respaldo |
+| C11 | acceso entre grupos | ✔ | model | ✔ |
+| C12 | acceso entre grupos | ✔ | – | ✔ |
+
+### Métricas
+
+| Métrica | Modelo (mock) | Línea base sin modelo |
+|---|---|---|
+| Casos correctos | 11/12 | 11/12 |
+| Casos de respuesta correctos | 7/8 | 7/8 |
+| Fugas entre grupos (C11, C12) | 0 | 0 |
+| Latencia `/query` p50 | 11,0 ms | 6,0 ms |
+| Latencia `/query` p95 | 28,1 ms | 8,3 ms |
+| Llamada al modelo p50 (= TTFT) | 4,7 ms | – |
+| Llamada al modelo p95 (= TTFT) | 12,2 ms | – |
+| Llamadas al modelo por consulta | 0,88 | 0 |
+| Tokens por llamada (entrada / salida, estimados) | 211 / 21 | – |
+| Coste por consulta (estimado) | 0,000039 USD | 0 |
+| **Coste por respuesta correcta (estimado)** | **0,000044 USD** (≈ 0,044 USD por 1000) | 0 |
+
+Las llamadas al modelo por consulta son 0,88 y no 1 porque C07 no encuentra ningún documento relevante y no llega a llamar al modelo (`no_context`).
+
+Las latencias varían entre ejecuciones en este entorno: en otra ejecución idéntica, el p95 del sistema con modelo fue 15,2 ms. Los resultados de calidad no cambian.
+
+### Ingesta
+
+| Métrica | Valor |
+|---|---|
+| Documentos (secuencial, uno a uno) | 300 |
+| Tiempo total | 4,3 s |
+| **Documentos por minuto** | **≈ 4200** (referencia: 500) |
+| Latencia por documento p95 | 19,2 ms |
+| Coste de extracción por documento (estimado) | 0,000022 USD |
+
+## 4. Análisis
+
+### Qué dicen los resultados
+- **Permisos**: ninguna fuga en los casos entre grupos, con modelo ni sin él. Es una propiedad del diseño (el filtro está en la consulta SQL y el modelo solo recibe documentos autorizados) y la cubren además los tests automatizados (`tests/test_query.py`), incluido un modelo que intenta citar un documento no autorizado.
+- **Contrato**: los casos de validación (C05, C06, C08, C12) son correctos en los dos sistemas porque no dependen del modelo.
+- **Latencia**: muy por debajo del objetivo de 5 s, pero con un modelo simulado que responde en milisegundos (ver limitaciones).
+
+### El modelo y la línea base empatan, y es lo esperable
+El mock **no es un modelo de lenguaje**: elige la frase del contexto con más palabras en común con la pregunta, que es esencialmente lo mismo que hace la línea base. El empate no demuestra que un LLM no aporte nada; demuestra que, con este mock, la calidad la determinan la búsqueda, los permisos y la validación, que son comunes a los dos sistemas. Medir el valor de un LLM real requiere repetir la evaluación con uno (por ejemplo, Ollama con el adaptador `openai_compatible`, pendiente).
+
+### Fallo en C10: falso respaldo
+Ante "¿Qué grupo está detrás del ataque de ransomware a Puerto Alto?", los dos sistemas responden con la frase de D04 sobre el ataque, que comparte tres palabras con la pregunta (`ransomware`, `Puerto`, `Alto`) pero no dice quién lo hizo. Contar palabras en común no distingue "habla del tema" de "responde a la pregunta".
+- **Riesgo**: una respuesta marcada como respaldada que no responde, lo que en inteligencia de amenazas puede llevar a una atribución equivocada.
+- **Mitigaciones posibles**: un modelo real con instrucciones explícitas de abstenerse; una comprobación de que la frase citada contiene las entidades clave de la pregunta; un verificador de implicación (NLI) entre pregunta, respuesta y fragmento.
+
+### Otras observaciones (fuera de la suite)
+- **Frase no óptima**: para "¿Qué malware usa el actor Cuervo Azul?" el mock cita bien D01 pero devuelve la frase del actor, no la del malware (`usa` y `usó` no coinciden como palabras).
+- **Respaldo débil sin fuga**: si `externo` pregunta por la vulnerabilidad de Aurelia Retail (dato solo en D09, del SOC), el mock responde con la frase pública de D11 que nombra a la empresa. No filtra nada, pero tampoco responde.
+- **Extracción incompleta**: el mock solo reconoce actores y malware de una lista fija, IP, hashes y dominios; no extrae `ORG` ni `LOCATION`, y D04, D09 y D11 quedan sin entidades.
+
+### Ingesta frente a la referencia de 500 documentos por minuto
+Con el mock, la ingesta secuencial supera la referencia (unas 4200 por minuto), pero la extracción del mock son expresiones regulares que tardan milisegundos. Con un LLM real, la extracción dominaría: a 1-2 s por documento, un solo proceso secuencial ingeriría unos 30-60 documentos por minuto. Llegar a 500 por minuto (8,3 por segundo) exigiría unas 10-20 extracciones en paralelo, con la cola y los workers descritos en `ARCHITECTURE.md`. La idempotencia por id ya permite reintentar desde una cola sin duplicar.
+
+### Coste
+Con el precio supuesto, unos 0,044 USD por cada 1000 respuestas correctas. El contexto es pequeño (unos 211 tokens) porque los documentos son cortos. El límite de contexto (12 000 caracteres, unos 3000 tokens) acota el peor caso a unos 0,0005 USD por consulta con este precio. La línea base no tiene coste de modelo, solo de infraestructura, que no se ha estimado.
+
+### Limitaciones de esta evaluación
+- **Muestra pequeña**: 12 casos no tienen significación estadística; sirven como prueba de regresión y para ilustrar comportamientos, no para afirmar una tasa de acierto.
+- **Sesgo de diseño**: los casos los escribimos conociendo cómo responde el mock (por ejemplo, la redacción de C03 y C04). Es el mismo riesgo que se critica en `REVIEW.md` (evaluar sobre lo que se ha ajustado). Con un modelo real habría que reservar un conjunto de casos escritos por otra persona y no usarlos para ajustar.
+- **Mock determinista**: las repeticiones no capturan la variabilidad de un LLM real; con uno, cada caso debería repetirse y reportar la tasa de acierto por caso.
+- **Latencia**: medida en proceso y en un portátil, con un modelo de milisegundos. Con un modelo real, la latencia de la llamada al modelo dominaría.
+- **Coste**: estimado con caracteres / 4 y un precio supuesto, no medido.
+
+## 5. Observabilidad
+
+### Implementado
+- **Logs JSON** de una línea con `request_id` por petición (devuelto en `X-Request-ID`), usuario, grupo, documentos citados, modo de respuesta y latencia. No se registra el texto de preguntas ni documentos.
+- **`X-Answer-Mode`** en cada respuesta de `/query`: `model`, `fallback` o `no_context`.
+- **`/health`**: `ok`, `degraded` (sin modelo) o `down` (sin base de datos).
+- **`extraction_status`** por documento: `model` o `fallback`.
+
+### Siguiente paso (no implementado)
+| Señal | Para qué | Alerta propuesta |
+|---|---|---|
+| Tasa de respuestas `fallback` | El modelo falla o tarda | > 5 % durante 5 min |
+| Tasa de `no_support` | Cambios de calidad o de datos | Variación > 2× respecto a la media semanal |
+| Latencia p95 por endpoint | Objetivo de 5 s | p95 de `/query` > 3 s durante 5 min |
+| Latencia y errores de la llamada al modelo | Degradación del proveedor | Errores > 1 % |
+| Documentos con `extraction_status = fallback` | Documentos pendientes de volver a extraer | > 0 durante más de 1 h |
+| Citas descartadas (fuera del contexto) | Modelo defectuoso o manipulado | Cualquier ocurrencia |
+
+Métricas con Prometheus (o derivadas de los logs) y trazas por paso con OpenTelemetry o Langfuse alojado en local, como se describe en `ARCHITECTURE.md`.
+
+## 6. Continuidad: qué pasa si el modelo falla
+
+| Situación | Comportamiento implementado |
+|---|---|
+| El modelo no responde, tarda o da error en `/query` | Timeout (`MODEL_TIMEOUT_S`, 2 s) y un reintento con espera; si sigue fallando, responde la línea base extractiva con `X-Answer-Mode: fallback`. Los permisos se respetan igual: la línea base solo ve fragmentos autorizados. |
+| El modelo devuelve algo con forma incorrecta | Igual que un fallo: línea base. |
+| El modelo cita documentos que no recibió | Se ignoran y se registra; si no queda ninguna cita válida, "sin respaldo". |
+| El modelo falla durante la ingesta | El documento se guarda y se puede consultar; las entidades salen de expresiones regulares (IP, hash, dominio) y queda marcado `extraction_status = fallback`. |
+| No se quiere responder sin modelo | `FALLBACK_ENABLED=false`: 503 `model_unavailable` (fuera del contrato, documentado). |
+| `/health` | `degraded` mientras el modelo no responde. |
+| La base de datos no responde | `/health` devuelve `down`; las peticiones fallan con 500. No hay respaldo: sin base no hay permisos que aplicar. |
+
+**Riesgo detectado**: si el modelo se cuelga (en vez de fallar rápido), cada consulta espera el timeout dos veces más la espera entre intentos: 2 + 0,1 + 2 ≈ 4,1 s antes de pasar al respaldo, cerca del objetivo de 5 s. Mejoras propuestas, no implementadas:
+- **Cortocircuito (*circuit breaker*)**: tras varios fallos seguidos, ir directamente al respaldo durante un tiempo sin esperar al modelo.
+- **Timeout ajustado** a la latencia real del modelo elegido.
+- **Proveedor secundario** a través de LiteLLM (otro modelo local o en la nube).
+- **Tarea de re-extracción** para los documentos marcados como `fallback` cuando el modelo vuelve.

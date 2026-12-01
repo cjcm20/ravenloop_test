@@ -28,6 +28,7 @@ USER root
 RUN pip install -r requirements/dev.txt
 COPY data/ data/
 COPY tests/ tests/
+COPY evaluation/ evaluation/
 USER app
 
 CMD ["pytest", "-q", "-p", "no:cacheprovider"]
