@@ -14,4 +14,7 @@ MODEL_PROVIDER=http
 MODEL_URL=http://mock-model:9000
 MODEL_TIMEOUT_S=2.0
 
+# Embeddings: hashing (sin dependencias, determinista)
+EMBEDDER=hashing
+
 HEALTH_TIMEOUT_S=1.0

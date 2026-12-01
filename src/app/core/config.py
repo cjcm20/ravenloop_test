@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     model_url: str = "http://localhost:9000"
     model_timeout_s: float = 2.0
 
+    embedder: Literal["hashing"] = "hashing"
+
     health_timeout_s: float = 1.0
 
     @property

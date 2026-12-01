@@ -6,6 +6,7 @@ from app.api import health
 from app.core.config import settings
 from app.core.db import create_pool
 from app.core.errors import register_error_handlers
+from app.embedders.factory import build_embedder
 from app.providers.factory import build_provider
 
 
@@ -13,6 +14,7 @@ from app.providers.factory import build_provider
 async def lifespan(app: FastAPI):
     app.state.pool = await create_pool(settings.database_url)
     app.state.model = build_provider(settings)
+    app.state.embedder = build_embedder(settings)
     try:
         yield
     finally:
