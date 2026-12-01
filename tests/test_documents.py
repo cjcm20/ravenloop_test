@@ -176,3 +176,10 @@ def test_model_output_is_validated(client):
     body = response.json()
     assert {(e["text"], e["type"]) for e in body["entities"]} == {("Cuervo Azul", "ACTOR"), ("Nordis Corp", "OTHER")}
     assert body["relations"] == [{"source": "Cuervo Azul", "predicate": "uses", "target": "LoboGris"}]
+
+
+def test_ids_with_sql_characters_are_stored_literally(client, db):
+    doc = {**load_document("D03"), "id": "x'); DROP TABLE documents; --"}
+
+    assert client.post("/documents", json=doc).status_code == 201
+    assert [row["id"] for row in db("SELECT id FROM documents")] == [doc["id"]]

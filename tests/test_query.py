@@ -196,3 +196,20 @@ def test_model_down_without_fallback_is_503(ingested, monkeypatch):
 
     assert response.status_code == 503
     assert response.json()["error"] == "model_unavailable"
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "' OR 1=1; DROP TABLE documents; --",
+        "Zorro Plata' UNION SELECT text FROM documents --",
+        "& | ! <-> :* ()",
+    ],
+    ids=["drop-table", "union-select", "operadores-tsquery"],
+)
+def test_sql_and_tsquery_injection_is_inert(ingested, db, question):
+    response = ask(ingested, "externo", question)
+
+    assert response.status_code == 200
+    assert not {source["doc_id"] for source in response.json()["sources"]} & SOC_ONLY
+    assert db("SELECT count(*) AS n FROM documents")[0]["n"] == len(ALL_DOCS)
