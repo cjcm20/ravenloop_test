@@ -31,7 +31,7 @@ La documentación interactiva de la API está en `http://localhost:8000/docs`.
 ## Tests y evaluación
 
 ```bash
-docker compose run --rm --build tests   # 81 tests, base de datos propia y mock en proceso
+docker compose run --rm --build tests   # 85 tests, base de datos propia y mock en proceso
 docker compose run --rm --build eval    # suite de evaluación (EVALUATION.md)
 ```
 
@@ -47,7 +47,8 @@ Los dos usan su propia base de datos dentro del mismo PostgreSQL y no tocan los 
 | `MODEL_PROVIDER` | `http` | `mock` (en proceso), `http` (servicio con el contrato del mock) u `openai_compatible` (Ollama, vLLM, nube…) |
 | `MODEL_URL` | `http://mock-model:9000` | URL del modelo (para `openai_compatible`, la base de la API, p. ej. `…/v1`) |
 | `MODEL_NAME` / `MODEL_API_KEY` | vacío | Modelo y clave para `openai_compatible`. La clave, solo en `.env/.dev` o en el entorno |
-| `MODEL_TIMEOUT_S` / `MODEL_RETRIES` | `2.0` / `1` | Timeout por llamada y reintentos adicionales |
+| `MODEL_TEMPERATURE` | `0` | Temperatura para `openai_compatible`; `null` para no enviarla (modelos que solo aceptan su valor por defecto) |
+| `MODEL_TIMEOUT_S` / `MODEL_RETRIES` | `2.0` / `1` | Timeout por llamada y reintentos adicionales (solo errores transitorios: red, 5xx, 408, 429) |
 | `EMBEDDER` | `hashing` | Embedder de la búsqueda vectorial |
 | `RETRIEVAL_TOP_K` / `CONTEXT_MAX_DOCS` / `CONTEXT_MAX_CHARS` | `8` / `5` / `12000` | Fragmentos buscados y tamaño del contexto del modelo |
 | `FALLBACK_ENABLED` | `true` | Si el modelo falla: `true` responde la línea base; `false` devuelve 503 |

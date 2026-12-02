@@ -1,6 +1,6 @@
 import httpx
 
-from app.providers.base import ModelProvider, ModelUnavailable
+from app.providers.base import ModelProvider, ModelUnavailable, http_error
 
 
 class HttpProvider(ModelProvider):
@@ -16,8 +16,10 @@ class HttpProvider(ModelProvider):
             response = await self._client.post(path, json=payload)
             response.raise_for_status()
             return response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise ModelUnavailable(f"{path}: {exc}") from exc
+        except httpx.HTTPError as exc:
+            raise http_error(path, exc) from exc
+        except ValueError as exc:
+            raise ModelUnavailable(f"{path}: respuesta no JSON: {exc}") from exc
 
     async def extract(self, text: str) -> dict:
         return await self._post("/v1/extract", {"text": text})

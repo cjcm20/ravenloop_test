@@ -16,5 +16,7 @@ def build_provider(settings: Settings) -> ModelProvider:
         from app.providers.openai_compatible import OpenAICompatibleProvider
 
         api_key = settings.model_api_key.get_secret_value() if settings.model_api_key else None
-        return OpenAICompatibleProvider(settings.model_url, settings.model_name, api_key, settings.model_timeout_s)
+        return OpenAICompatibleProvider(
+            settings.model_url, settings.model_name, api_key, settings.model_timeout_s, settings.model_temperature
+        )
     raise ValueError(f"MODEL_PROVIDER desconocido: {settings.model_provider}")

@@ -2,7 +2,30 @@ from abc import ABC, abstractmethod
 
 
 class ModelUnavailable(Exception):
-    """El modelo no responde, tarda demasiado o devuelve algo inutilizable."""
+    """El modelo no responde, tarda demasiado o devuelve algo inutilizable.
+
+    retryable=False indica un rechazo definitivo (petición inválida, clave incorrecta, modelo
+    inexistente): repetir la misma petición daría el mismo error, así que no se reintenta.
+    """
+
+    def __init__(self, message: str, retryable: bool = True) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
+
+def http_error(path: str, exc: Exception) -> ModelUnavailable:
+    """Traduce un error HTTP a ModelUnavailable, con el motivo que da el proveedor.
+
+    4xx (salvo 408 y 429) es un rechazo definitivo; 5xx, 408, 429 y los fallos de red son transitorios.
+    El cuerpo de la respuesta se incluye recortado: es donde el proveedor explica el rechazo.
+    """
+    import httpx
+
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        retryable = status >= 500 or status in (408, 429)
+        return ModelUnavailable(f"{path}: HTTP {status}: {exc.response.text[:500]}", retryable=retryable)
+    return ModelUnavailable(f"{path}: {exc!r}")
 
 
 class ModelProvider(ABC):

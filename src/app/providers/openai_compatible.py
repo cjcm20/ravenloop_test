@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 
-from app.providers.base import ModelProvider, ModelUnavailable
+from app.providers.base import ModelProvider, ModelUnavailable, http_error
 
 PROMPTS_DIR = Path(__file__).with_name("prompts")
 PROMPT_VERSION = "v1"
@@ -38,12 +38,14 @@ class OpenAICompatibleProvider(ModelProvider):
         model: str,
         api_key: str | None,
         timeout_s: float,
+        temperature: float | None = 0.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if not model:
             raise ValueError("MODEL_NAME es obligatorio con MODEL_PROVIDER=openai_compatible")
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.model = model
+        self.temperature = temperature
         self._client = httpx.AsyncClient(base_url=base_url, timeout=timeout_s, headers=headers, transport=transport)
         self._extract_prompt = load_prompt("extract")
         self._generate_prompt = load_prompt("generate")
@@ -52,14 +54,17 @@ class OpenAICompatibleProvider(ModelProvider):
         payload = {
             "model": self.model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "temperature": 0,
             "response_format": {"type": "json_object"},
         }
+        if self.temperature is not None:
+            payload["temperature"] = self.temperature
         try:
             response = await self._client.post("/chat/completions", json=payload)
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]
-        except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
+        except httpx.HTTPError as exc:
+            raise http_error("chat/completions", exc) from exc
+        except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise ModelUnavailable(f"chat/completions: {exc!r}") from exc
         return parse_json_object(content)
 

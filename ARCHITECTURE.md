@@ -104,7 +104,8 @@ flowchart LR
 | `openai_compatible` | En local: Ollama, vLLM, llama.cpp, LM Studio, TGI. En la nube: cualquier proveedor con API compatible. También LiteLLM proxy | Implementado; probado con `llama3.2:3b` en Ollama (EVALUATION.md) |
 
 - "Compatible OpenAI" es el formato de API que se ha convertido en estándar de facto; no implica usar OpenAI.
-- Toda llamada pasa por `call_with_retries`: timeout (`MODEL_TIMEOUT_S`), reintentos con espera creciente (`MODEL_RETRIES`) y cualquier fallo del proveedor convertido en `ModelUnavailable`. Solo se usa para `extract` y `generate`, que no tienen efectos secundarios.
+- Toda llamada pasa por `call_with_retries`: timeout (`MODEL_TIMEOUT_S`), reintentos con espera creciente (`MODEL_RETRIES`) y cualquier fallo del proveedor convertido en `ModelUnavailable`. Solo se usa para `extract` y `generate`, que no tienen efectos secundarios, y solo reintenta errores transitorios (red, timeout, 5xx, 408, 429): un rechazo 4xx no se repite y su motivo, tomado de la respuesta del proveedor, queda en el log.
+- `MODEL_TEMPERATURE` (0 por defecto, `null` para omitirla): algunos modelos solo aceptan su temperatura por defecto. Probado con un modelo de OpenAI que rechazaba `temperature: 0`.
 - Toda salida del modelo se valida sea cual sea el proveedor:
   - extracción: tipos desconocidos → `OTHER`; elementos mal formados y entidades o relaciones cuyo texto no aparece en el documento se descartan;
   - generación: los `doc_ids` que no estaban en el contexto autorizado se ignoran; sin citas válidas se devuelve un mensaje fijo de "sin respaldo".

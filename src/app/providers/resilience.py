@@ -31,6 +31,8 @@ async def call_with_retries(
         except Exception as exc:  # el proveedor es código de terceros: cualquier fallo cuenta
             last_error = exc
             logger.warning("Fallo del modelo (intento %d de %d): %r", attempt + 1, retries + 1, exc)
+            if not getattr(exc, "retryable", True):
+                break  # rechazo definitivo: repetir la petición daría el mismo error
             if attempt < retries:
                 await asyncio.sleep(backoff_s * 2**attempt)
     raise ModelUnavailable(repr(last_error)) from last_error

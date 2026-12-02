@@ -6,9 +6,12 @@ import pytest
 
 from app.providers.base import ModelUnavailable
 from app.providers.openai_compatible import OpenAICompatibleProvider
+from app.providers.resilience import call_with_retries
 
 
-def provider_answering(content: str, status: int = 200, api_key: str | None = None, seen: list | None = None):
+def provider_answering(
+    content: str, status: int = 200, api_key: str | None = None, seen: list | None = None, temperature: float | None = 0.0
+):
     """Proveedor contra un servidor simulado que responde `content` como mensaje del asistente."""
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -19,7 +22,8 @@ def provider_answering(content: str, status: int = 200, api_key: str | None = No
         return httpx.Response(status, json={"choices": [{"message": {"content": content}}]})
 
     return OpenAICompatibleProvider(
-        "http://modelo.local/v1", "modelo-prueba", api_key, timeout_s=5, transport=httpx.MockTransport(handler)
+        "http://modelo.local/v1", "modelo-prueba", api_key, timeout_s=5, temperature=temperature,
+        transport=httpx.MockTransport(handler),
     )
 
 
@@ -73,3 +77,41 @@ def test_health_uses_models_endpoint():
 def test_model_name_is_required():
     with pytest.raises(ValueError):
         OpenAICompatibleProvider("http://modelo.local/v1", "", None, timeout_s=5)
+
+
+def test_rejection_includes_provider_reason_and_is_not_retried():
+    reason = '{"error": {"message": "Unsupported value: temperature"}}'
+    provider = provider_answering(reason, status=400)
+    calls = []
+
+    async def counted():
+        calls.append(1)
+        return await provider.extract("texto")
+
+    with pytest.raises(ModelUnavailable) as error:
+        asyncio.run(call_with_retries(counted, timeout_s=5, retries=3, backoff_s=0))
+
+    assert "HTTP 400" in str(error.value) and "Unsupported value" in str(error.value)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_transient_errors_are_retried(status):
+    provider = provider_answering("{}", status=status)
+    calls = []
+
+    async def counted():
+        calls.append(1)
+        return await provider.extract("texto")
+
+    with pytest.raises(ModelUnavailable):
+        asyncio.run(call_with_retries(counted, timeout_s=5, retries=2, backoff_s=0))
+
+    assert len(calls) == 3
+
+
+def test_temperature_is_omitted_when_none():
+    seen = []
+    asyncio.run(provider_answering("{}", seen=seen, temperature=None).extract("x"))
+
+    assert "temperature" not in json.loads(seen[0].content)
