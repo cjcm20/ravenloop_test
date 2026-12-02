@@ -83,9 +83,8 @@ def test_external_group_never_sees_soc_content(ingested, question, secret):
     assert all(secret not in source["snippet"] for source in body["sources"])
 
 
-def test_model_only_receives_authorized_documents(ingested):
-    model = FakeModel(generate_result={"answer": "x", "doc_ids": [], "no_support": True})
-    app.state.model = model
+def test_model_only_receives_authorized_documents(ingested, use_model):
+    model = use_model(FakeModel(generate_result={"answer": "x", "doc_ids": [], "no_support": True}))
 
     ask(ingested, "externo", "Zorro Plata Cuervo Azul LoboGris phishing ransomware copias")
 
@@ -93,9 +92,9 @@ def test_model_only_receives_authorized_documents(ingested):
     assert sent and not sent & SOC_ONLY
 
 
-def test_model_citing_unauthorized_document_is_ignored(ingested):
+def test_model_citing_unauthorized_document_is_ignored(ingested, use_model):
     # Un modelo comprometido o defectuoso cita un documento que el grupo no puede leer.
-    app.state.model = FakeModel(generate_result={"answer": "IP 198.51.100.77", "doc_ids": ["D12"], "no_support": False})
+    use_model(FakeModel(generate_result={"answer": "IP 198.51.100.77", "doc_ids": ["D12"], "no_support": False}))
 
     body = ask(ingested, "externo", "¿Qué plazo hay para notificar incidentes graves?").json()
 
@@ -109,9 +108,8 @@ def test_out_of_scope_question_has_no_support(ingested):
     assert body["sources"] == []
 
 
-def test_question_without_useful_words_skips_the_model(ingested):
-    model = FakeModel()
-    app.state.model = model
+def test_question_without_useful_words_skips_the_model(ingested, use_model):
+    model = use_model(FakeModel())
 
     response = ask(ingested, "soc", "¿de la que?")
 
@@ -157,8 +155,8 @@ def test_invalid_utf8_body_is_400(client):
     assert response.json()["error"] == "invalid_request"
 
 
-def test_model_down_answers_with_baseline(ingested):
-    app.state.model = FakeModel(error=ConnectionError("modelo caído"))
+def test_model_down_answers_with_baseline(ingested, use_model):
+    use_model(FakeModel(error=ConnectionError("modelo caído")))
 
     response = ask(ingested, "soc", "¿Qué IP está asociada a Zorro Plata?")
 
@@ -170,8 +168,8 @@ def test_model_down_answers_with_baseline(ingested):
     assert "198.51.100.77" in body["answer"]
 
 
-def test_model_down_still_respects_permissions(ingested):
-    app.state.model = FakeModel(error=ConnectionError("modelo caído"))
+def test_model_down_still_respects_permissions(ingested, use_model):
+    use_model(FakeModel(error=ConnectionError("modelo caído")))
 
     body = ask(ingested, "externo", "¿Qué IP está asociada a Zorro Plata?").json()
 
@@ -179,8 +177,8 @@ def test_model_down_still_respects_permissions(ingested):
     assert "198.51.100.77" not in body["answer"]
 
 
-def test_invalid_model_answer_uses_baseline(ingested):
-    app.state.model = FakeModel(generate_result={"respuesta": "formato inesperado"})
+def test_invalid_model_answer_uses_baseline(ingested, use_model):
+    use_model(FakeModel(generate_result={"respuesta": "formato inesperado"}))
 
     response = ask(ingested, "soc", "¿Qué IP está asociada a Zorro Plata?")
 
@@ -188,9 +186,9 @@ def test_invalid_model_answer_uses_baseline(ingested):
     assert response.json()["sources"][0]["doc_id"] == "D12"
 
 
-def test_model_down_without_fallback_is_503(ingested, monkeypatch):
+def test_model_down_without_fallback_is_503(ingested, monkeypatch, use_model):
     monkeypatch.setattr(settings, "fallback_enabled", False)
-    app.state.model = FakeModel(error=ConnectionError("modelo caído"))
+    use_model(FakeModel(error=ConnectionError("modelo caído")))
 
     response = ask(ingested, "soc", "¿Qué IP está asociada a Zorro Plata?")
 

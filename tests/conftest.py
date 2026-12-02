@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.dependencies import get_model
 from app.main import app
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -20,9 +21,19 @@ def client():
     with TestClient(app) as test_client:
         # Los grupos se conservan: los carga schema.sql. Todo lo demás cuelga de documents.
         test_client.portal.call(app.state.pool.execute, "TRUNCATE documents CASCADE")
-        original_model = app.state.model
         yield test_client
-        app.state.model = original_model
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def use_model(client):
+    """Sustituye el modelo de las rutas durante el test. Devuelve el modelo para inspeccionarlo."""
+
+    def override(model):
+        app.dependency_overrides[get_model] = lambda: model
+        return model
+
+    return override
 
 
 @pytest.fixture

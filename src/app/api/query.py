@@ -1,5 +1,6 @@
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Response
 
+from app.core.dependencies import EmbedderDep, ModelDep, PoolDep
 from app.schemas.error import Error
 from app.schemas.query import QueryIn, QueryOut
 from app.services.query import answer
@@ -12,9 +13,8 @@ router = APIRouter()
     response_model=QueryOut,
     responses={400: {"model": Error}, 403: {"model": Error}, 503: {"model": Error}},
 )
-async def query(body: QueryIn, request: Request, response: Response) -> QueryOut:
-    state = request.app.state
-    result = await answer(state.pool, state.model, state.embedder, body)
+async def query(body: QueryIn, response: Response, pool: PoolDep, model: ModelDep, embedder: EmbedderDep) -> QueryOut:
+    result = await answer(pool, model, embedder, body)
     # Fuera del esquema del contrato: indica si respondió el modelo o la línea base.
     response.headers["X-Answer-Mode"] = result.mode
     return result.out

@@ -25,6 +25,7 @@ import asyncpg
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
+from app.core.dependencies import get_model
 from app.main import app
 from app.providers.base import ModelProvider, ModelUnavailable
 from evaluation.cases import CASES, Case, check
@@ -133,7 +134,7 @@ def load_documents() -> list[dict]:
 
 def run_suite(client: TestClient, system: str, model: ModelProvider) -> Run:
     metered = MeteredProvider(model)
-    app.state.model = metered
+    app.dependency_overrides[get_model] = lambda: metered
     run = Run(system)
     for repetition in range(REPETITIONS):
         for case in CASES:
@@ -154,7 +155,7 @@ def run_suite(client: TestClient, system: str, model: ModelProvider) -> Run:
 def measure_ingest(client: TestClient, model: ModelProvider) -> dict:
     """Ingesta secuencial de copias de los documentos con ids nuevos (con extracción y embeddings)."""
     metered = MeteredProvider(model)
-    app.state.model = metered
+    app.dependency_overrides[get_model] = lambda: metered
     originals = load_documents()
     per_doc = []
     started = time.perf_counter()
@@ -270,7 +271,7 @@ def main() -> None:
         baseline_run = run_suite(client, "línea base", NoModel())
         settings.model_retries = retries
         ingest = measure_ingest(client, real_model)
-        app.state.model = real_model
+        app.dependency_overrides.clear()
 
     print(report(model_run, baseline_run, ingest))
 

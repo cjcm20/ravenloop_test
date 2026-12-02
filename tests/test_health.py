@@ -21,8 +21,8 @@ def test_health_ok(client):
     assert response.json() == {"status": "ok", "model": "ok"}
 
 
-def test_health_degraded_when_model_unavailable(client):
-    client.app.state.model = DownModel()
+def test_health_degraded_when_model_unavailable(client, use_model):
+    use_model(DownModel())
 
     response = client.get("/health")
 

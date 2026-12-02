@@ -97,14 +97,14 @@ def test_same_id_with_other_content_keeps_first_version(client, db):
     assert len(db("SELECT 1 FROM document_groups WHERE doc_id = 'D01'")) == 1
 
 
-def test_retry_does_not_call_the_model_again(client):
+def test_retry_does_not_call_the_model_again(client, use_model):
     client.post("/documents", json=load_document("D01"))
-    app.state.model = FailingModel()
+    model = use_model(FailingModel())
 
     response = client.post("/documents", json=load_document("D01"))
 
     assert response.status_code == 409
-    assert app.state.model.calls == 0
+    assert model.calls == 0
 
 
 def test_concurrent_requests_with_same_id_create_one_document(client, db):
@@ -155,21 +155,21 @@ def test_invalid_document_is_400(client, db, change):
     assert db("SELECT 1 FROM documents") == []
 
 
-def test_model_down_falls_back_to_regex(client, db):
-    app.state.model = FailingModel()
+def test_model_down_falls_back_to_regex(client, db, use_model):
+    model = use_model(FailingModel())
 
     response = client.post("/documents", json=load_document("D01"))
 
     assert response.status_code == 201
     entities = {(e["text"], e["type"]) for e in response.json()["entities"]}
     assert entities == {("203.0.113.45", "IP"), ("facturas-nordis.example", "DOMAIN")}
-    assert app.state.model.calls == 2  # primer intento + 1 reintento
+    assert model.calls == 2  # primer intento + 1 reintento
     [document] = db("SELECT extraction_status FROM documents WHERE id = 'D01'")
     assert document["extraction_status"] == "fallback"
 
 
-def test_model_output_is_validated(client):
-    app.state.model = InventingModel()
+def test_model_output_is_validated(client, use_model):
+    use_model(InventingModel())
 
     response = client.post("/documents", json=load_document("D01"))
 
