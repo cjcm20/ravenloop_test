@@ -11,7 +11,7 @@ Servicio que ingiere documentos de fuentes abiertas, extrae entidades y relacion
 
 ## Puesta en marcha
 
-Requisitos: Docker con Compose 2.24 o posterior. Python 3.12+ solo para el script de carga (sin dependencias).
+Requisitos: Docker con Compose 2.24 o posterior (Linux, macOS con Intel o Apple Silicon, o Windows con Docker Desktop). Python 3.12+ solo para el script de carga (sin dependencias); en Linux y macOS suele llamarse `python3`.
 
 ```bash
 docker compose up --build          # API en http://localhost:8000 (PostgreSQL, mock y API)
@@ -64,6 +64,8 @@ MODEL_URL=http://host.docker.internal:11434/v1
 MODEL_NAME=llama3.2:3b
 MODEL_TIMEOUT_S=60
 ```
+
+En Linux, Ollama escucha por defecto solo en `127.0.0.1`: para que el contenedor llegue a él, arráncalo con `OLLAMA_HOST=0.0.0.0` (el compose ya declara `host.docker.internal`).
 
 Cualquier otro modelo con API compatible OpenAI (vLLM, LM Studio, un proveedor en la nube o LiteLLM) se usa igual, cambiando solo estas variables.
 

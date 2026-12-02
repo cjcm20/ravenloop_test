@@ -43,6 +43,10 @@ services:
       POSTGRES_HOST: postgres
     ports:
       - "8000:8000"
+    # Docker Desktop (Windows, Mac) ya resuelve host.docker.internal; en Linux hace falta esta línea
+    # para llegar a un modelo local (p. ej. Ollama) que corre en el anfitrión.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
@@ -80,6 +84,8 @@ services:
       MODEL_URL: http://mock-model:9000
       LOG_LEVEL: ERROR
     command: ["python", "-m", "evaluation.run"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
         condition: service_healthy
