@@ -129,6 +129,20 @@ El flujo de una consulta lo implementa `services/query.py::answer()`, con pasos 
 - Las trazas contendrían texto de documentos restringidos: el acceso a la herramienta debe limitarse o el contenido enmascararse.
 - La observabilidad nunca debe romper una petición: los envíos deben ser no bloqueantes y sus fallos ignorarse.
 
+### 3.8 Uso de conexiones a la base de datos
+**Regla**: nunca se mantiene una conexión abierta durante trabajo lento (llamada al LLM, embeddings, fragmentación). Los accesos a la base son cortos: una lectura previa para rechazar pronto y una única transacción al final para guardarlo todo de golpe.
+
+| Paso | Ingesta (`services/ingest.py`) | Consulta (`services/query.py`) |
+|---|---|---|
+| Lectura corta | Grupos desconocidos (400) e id existente (409 sin llamar al modelo) | Grupo (403); después, búsqueda y texto de los documentos autorizados |
+| Trabajo lento, **0 conexiones** | Extracción con el LLM, fragmentación y embeddings | Generación con el LLM |
+| Escritura | Una transacción: documento, grupos, fragmentos, entidades y relaciones | – |
+
+- **Por qué la lectura previa y no "nada antes del LLM"**: sin ella, cada reintento o duplicado pagaría la llamada al modelo (segundos y, en la nube, dinero) para acabar en un 409, y un grupo desconocido también. Son milisegundos y la conexión se devuelve antes de llamar al modelo.
+- **Consecuencia**: con el pool por defecto (10 conexiones), las conexiones solo limitan la parte de base de datos de cada petición, que dura milisegundos; las peticiones que esperan al modelo no ocupan ninguna.
+- **Verificación**: `tests/test_pool.py` ejecuta 10 ingestas y 10 consultas a la vez con un pool de **una** conexión y un modelo que tarda 0,3 s. Si alguna retuviera la conexión durante el modelo, irían de una en una (≈ 3 s) y el test falla; cumpliendo la regla tardan lo que una sola llamada.
+- **Pendiente** (fase 2, con el pool de SQLAlchemy): hoy, si el pool se agota, `pool.acquire()` espera sin límite; debe tener un tiempo máximo y responder 503. Y con un embedder pesado (`minilm`) los embeddings deben ejecutarse en un hilo aparte (`asyncio.to_thread`) para no bloquear el servidor aunque no usen conexión.
+
 ## 4. Cambiar de modelo o proveedor
 
 1. Variables de entorno: `MODEL_PROVIDER`, `MODEL_URL`, `MODEL_NAME`, `MODEL_API_KEY`, `MODEL_TIMEOUT_S`, `MODEL_RETRIES` y `EMBEDDER`. La clave solo llega desde el entorno o un gestor de secretos, nunca desde el repositorio.
