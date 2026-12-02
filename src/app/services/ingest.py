@@ -5,11 +5,9 @@ from typing import Literal
 
 import asyncpg
 
-from app.core.config import settings
 from app.domain.errors import UnknownGroups
 from app.embedders.base import Embedder
 from app.providers.base import ModelProvider, ModelUnavailable
-from app.providers.resilience import call_with_retries
 from app.repositories import documents as repo
 from app.schemas.documents import DocumentIn, DocumentOut, Entity, Relation
 from app.services.chunking import build_chunks
@@ -72,11 +70,7 @@ async def ingest_document(
 
 async def _extract(model: ModelProvider, text: str) -> tuple[list[Entity], list[Relation], Literal["model", "fallback"]]:
     try:
-        raw = await call_with_retries(
-            lambda: model.extract(text),
-            timeout_s=settings.model_timeout_s,
-            retries=settings.model_retries,
-        )
+        raw = await model.extract(text)
         entities, relations = validate_extraction(raw, text)
         return entities, relations, "model"
     except (ModelUnavailable, InvalidModelOutput) as exc:

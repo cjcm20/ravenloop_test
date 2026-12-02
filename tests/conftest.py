@@ -4,8 +4,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.core.dependencies import get_model
 from app.main import app
+from app.providers.resilience import ResilientProvider
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
@@ -27,10 +29,16 @@ def client():
 
 @pytest.fixture
 def use_model(client):
-    """Sustituye el modelo de las rutas durante el test. Devuelve el modelo para inspeccionarlo."""
+    """Sustituye el modelo de las rutas durante el test, envuelto como lo hace la fábrica con los reales.
+
+    Devuelve el modelo sin envolver para inspeccionarlo (llamadas, contexto recibido).
+    """
 
     def override(model):
-        app.dependency_overrides[get_model] = lambda: model
+        wrapped = ResilientProvider(
+            model, timeout_s=settings.model_timeout_s, retries=settings.model_retries, backoff_s=0
+        )
+        app.dependency_overrides[get_model] = lambda: wrapped
         return model
 
     return override

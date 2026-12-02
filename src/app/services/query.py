@@ -12,7 +12,6 @@ from app.domain.errors import AnswerUnavailable, GroupNotAuthorized
 from app.domain.text import shared_words, split_sentences
 from app.embedders.base import Embedder
 from app.providers.base import ModelProvider, ModelUnavailable
-from app.providers.resilience import call_with_retries
 from app.repositories import search as repo
 from app.repositories.search import Chunk
 from app.schemas.query import QueryIn, QueryOut, Source
@@ -98,12 +97,8 @@ def _build_context(doc_ids: list[str], texts: dict[str, str]) -> list[dict]:
 
 
 async def _generate(model: ModelProvider, question: str, context: list[dict], texts: dict[str, str]) -> QueryOut:
-    # 4. Generación con timeout y reintentos (es una lectura: repetir no tiene efectos).
-    raw = await call_with_retries(
-        lambda: model.generate(question, context),
-        timeout_s=settings.model_timeout_s,
-        retries=settings.model_retries,
-    )
+    # 4. Generación. El timeout y los reintentos los aplica ResilientProvider.
+    raw = await model.generate(question, context)
 
     # 5. Validación de la salida, sea cual sea el proveedor.
     if not isinstance(raw, dict):

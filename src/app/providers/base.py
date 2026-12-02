@@ -29,7 +29,11 @@ def http_error(path: str, exc: Exception) -> ModelUnavailable:
 
 
 class ModelProvider(ABC):
-    """Versión asíncrona de mock-model/model_interface.py. El resto del código solo conoce esta interfaz."""
+    """Versión asíncrona de mock-model/model_interface.py. El resto del código solo conoce esta interfaz.
+
+    Los servicios solo capturan ModelUnavailable: la fábrica envuelve cada adaptador en
+    ResilientProvider, que añade timeout y reintentos y convierte cualquier otro fallo en ModelUnavailable.
+    """
 
     name: str
 

@@ -266,10 +266,8 @@ def main() -> None:
             assert client.post("/documents", json=doc).status_code == 201
 
         model_run = run_suite(client, "modelo", real_model)
-        retries = settings.model_retries
-        settings.model_retries = 0  # sin modelo no hay nada que reintentar
+        # NoModel lanza ModelUnavailable al momento y sin reintentos: siempre responde la línea base.
         baseline_run = run_suite(client, "línea base", NoModel())
-        settings.model_retries = retries
         ingest = measure_ingest(client, real_model)
         app.dependency_overrides.clear()
 
