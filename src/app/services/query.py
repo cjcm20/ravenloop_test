@@ -52,7 +52,11 @@ async def answer(pool: asyncpg.Pool, model: ModelProvider, embedder: Embedder, q
         chunks = await repo.hybrid_search(
             conn, query.group, query.question, vector if has_words else None, embedder.name, settings.retrieval_top_k
         )
-        doc_ids = list(dict.fromkeys(chunk.doc_id for chunk in chunks))[: settings.context_max_docs]
+        # Orden del contexto: por la mejor frase de cada documento. Los títulos (posición 0) ayudan a
+        # encontrar el documento pero no son respuestas: sus documentos van detrás si no tienen frases.
+        # sorted() es estable, así que se conserva el orden de relevancia dentro de cada grupo.
+        by_sentence = sorted(chunks, key=lambda chunk: chunk.position == 0)
+        doc_ids = list(dict.fromkeys(chunk.doc_id for chunk in by_sentence))[: settings.context_max_docs]
         texts = await repo.authorized_texts(conn, query.group, doc_ids)
 
     if not texts:

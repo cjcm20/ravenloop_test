@@ -213,3 +213,20 @@ def test_sql_and_tsquery_injection_is_inert(ingested, db, question):
     assert response.status_code == 200
     assert not {source["doc_id"] for source in response.json()["sources"]} & SOC_ONLY
     assert db("SELECT count(*) AS n FROM documents")[0]["n"] == len(ALL_DOCS)
+
+
+def test_context_is_ordered_by_best_sentence_not_by_title(ingested):
+    # Caso real: con P01 en la base, el título de D07 empataba con la frase de D12 y quedaba
+    # primero en el contexto; el mock (que ignora "IP") elegía la frase del actor de D07.
+    extra = {
+        "id": "P01",
+        "title": "Prueba: indicadores de Zorro Plata",
+        "text": "El actor Zorro Plata usa KeyNido desde 198.51.100.77 y el dominio acceso-valmor.example.",
+        "groups": ["soc"],
+    }
+    assert ingested.post("/documents", json=extra).status_code == 201
+
+    body = ask(ingested, "soc", "¿Qué IP está asociada a Zorro Plata?").json()
+
+    assert "198.51.100.77" in body["answer"]
+    assert body["sources"][0]["doc_id"] in {"D12", "P01"}

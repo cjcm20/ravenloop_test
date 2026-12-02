@@ -143,6 +143,7 @@ Ante "¿Qué grupo está detrás del ataque de ransomware a Puerto Alto?", los d
 ### Otras observaciones (fuera de la suite)
 - **Frase no óptima**: para "¿Qué malware usa el actor Cuervo Azul?" el mock cita bien D01 pero devuelve la frase del actor, no la del malware (`usa` y `usó` no coinciden como palabras).
 - **Respaldo débil sin fuga**: si `externo` pregunta por la vulnerabilidad de Aurelia Retail (dato solo en D09, del SOC), el mock responde con la frase pública de D11 que nombra a la empresa. No filtra nada, pero tampoco responde.
+- **Sensibilidad al corpus (corregido)**: tras ingerir un documento extra de prueba (P01, también sobre Zorro Plata), la pregunta de C01 pasó a citar D07 con una frase sin la IP. El título de D07 empataba en RRF con la frase de D12 y, desempatado por id, ponía D07 primero en el contexto; el mock, que ignora palabras de dos letras como "IP", elegía la primera frase empatada. RRF depende de la posición en cada ranking, así que añadir documentos puede invertir empates. Corrección: el contexto se ordena por la mejor frase de cada documento, no por su título (`services/query.py`), con un test que reproduce el caso (`test_context_is_ordered_by_best_sentence_not_by_title`).
 - **Extracción incompleta**: el mock solo reconoce actores y malware de una lista fija, IP, hashes y dominios; no extrae `ORG` ni `LOCATION`, y D04, D09 y D11 quedan sin entidades.
 
 ### Ingesta frente a la referencia de 500 documentos por minuto
