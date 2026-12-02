@@ -88,13 +88,15 @@ Fuera del esquema del contrato, sin romperlo:
 src/app/
   main.py            app, ciclo de vida, rutas y middleware
   api/               routers: health, documents, query
-  core/              config, base de datos y schema.sql, errores, logs
+  core/              lo transversal: config, errores (traducción a HTTP), dependencias, middleware y logs;
+                     también la base de datos y schema.sql (pasan a repositories/ en la fase 2)
+  domain/            errores de dominio, sin dependencias de HTTP
   schemas/           modelos pydantic del contrato
   providers/         interfaz ModelProvider, adaptadores mock, http y openai_compatible, prompts, reintentos
   embedders/         interfaz Embedder y embedder hashing
   services/          ingesta, consulta, extracción, fragmentación y línea base
   repositories/      SQL de documentos y de búsqueda
-tests/               tests de API, permisos, validación, errores, logs y respaldo
+tests/               tests de API, permisos, validación, errores, middleware, logs y respaldo
 evaluation/          casos y script de evaluación
 scripts/load_data.py carga de data/ a través de la API
 ```

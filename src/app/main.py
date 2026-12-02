@@ -6,7 +6,8 @@ from app.api import documents, health, query
 from app.core.config import settings
 from app.core.db import create_pool
 from app.core.errors import register_error_handlers
-from app.core.logging import RequestContextMiddleware, configure_logging
+from app.core.logging import configure_logging
+from app.core.middleware import RequestContextMiddleware
 from app.embedders.factory import build_embedder
 from app.providers.factory import build_provider
 
