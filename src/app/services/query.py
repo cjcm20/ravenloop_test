@@ -9,14 +9,14 @@ import asyncpg
 
 from app.core.config import settings
 from app.domain.errors import AnswerUnavailable, GroupNotAuthorized
+from app.domain.text import shared_words, split_sentences
 from app.embedders.base import Embedder
 from app.providers.base import ModelProvider, ModelUnavailable
 from app.providers.resilience import call_with_retries
 from app.repositories import search as repo
 from app.repositories.search import Chunk
 from app.schemas.query import QueryIn, QueryOut, Source
-from app.services.baseline import extractive_answer, shared_words
-from app.services.chunking import split_sentences
+from app.services.baseline import extractive_answer
 
 logger = logging.getLogger(__name__)
 

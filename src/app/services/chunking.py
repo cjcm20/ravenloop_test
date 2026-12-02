@@ -1,13 +1,7 @@
-import re
+from app.domain.text import split_sentences
 
 # Una frase muy larga se corta para que el fragmento citado siga siendo legible.
 MAX_CHUNK_CHARS = 800
-
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-
-
-def split_sentences(text: str) -> list[str]:
-    return [sentence.strip() for sentence in _SENTENCE_END.split(text) if sentence.strip()]
 
 
 def _split_long(sentence: str) -> list[str]:

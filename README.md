@@ -90,7 +90,7 @@ src/app/
   api/               routers: health, documents, query
   core/              lo transversal: config, errores (traducción a HTTP), dependencias, middleware y logs;
                      también la base de datos y schema.sql (pasan a repositories/ en la fase 2)
-  domain/            errores de dominio, sin dependencias de HTTP
+  domain/            errores de dominio y tratamiento de texto compartido, sin dependencias de HTTP
   schemas/           modelos pydantic del contrato
   providers/         interfaz ModelProvider, adaptadores mock, http y openai_compatible, prompts, reintentos
   embedders/         interfaz Embedder y embedder hashing

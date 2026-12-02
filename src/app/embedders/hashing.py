@@ -1,24 +1,9 @@
 import hashlib
 import math
-import re
-import unicodedata
 from collections import Counter
 
+from app.domain.text import tokenize
 from app.embedders.base import EMBEDDING_DIM, Embedder
-
-# Palabras vacías frecuentes en español: no aportan significado y solo añaden ruido al vector.
-STOPWORDS = frozenset(
-    "el la los las un una unos unas de del al a en y o u que se su sus por para con sin "
-    "es son fue ser ha han lo le les como mas pero sobre entre desde hasta este esta estos "
-    "estas ese esa cual quien donde cuando".split()
-)
-
-
-def tokenize(text: str) -> list[str]:
-    """Minúsculas, sin tildes y sin palabras vacías: "Regulación" y "regulacion" son el mismo token."""
-    decomposed = unicodedata.normalize("NFKD", text.lower())
-    without_accents = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
-    return [word for word in re.findall(r"\w+", without_accents) if word not in STOPWORDS]
 
 
 def _bucket(token: str) -> tuple[int, float]:

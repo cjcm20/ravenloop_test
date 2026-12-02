@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 from app.embedders.base import EMBEDDING_DIM
-from app.embedders.hashing import HashingEmbedder, tokenize
+from app.embedders.hashing import HashingEmbedder
 
 embedder = HashingEmbedder()
 
@@ -40,10 +40,6 @@ def test_vectors_are_stable_across_processes():
     }
 
     assert len(outputs) == 1
-
-
-def test_tokenize_ignores_case_accents_and_stopwords():
-    assert tokenize("La Regulación de la UE") == tokenize("regulacion UE")
 
 
 def test_related_texts_are_closer_than_unrelated():
