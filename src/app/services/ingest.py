@@ -6,7 +6,7 @@ from typing import Literal
 import asyncpg
 
 from app.core.config import settings
-from app.core.errors import AppError
+from app.domain.errors import UnknownGroups
 from app.embedders.base import Embedder
 from app.providers.base import ModelProvider, ModelUnavailable
 from app.providers.resilience import call_with_retries
@@ -40,7 +40,7 @@ async def ingest_document(
     async with pool.acquire() as conn:
         unknown = await repo.unknown_groups(conn, doc.groups)
         if unknown:
-            raise AppError(400, "unknown_group", f"Grupos desconocidos: {', '.join(unknown)}")
+            raise UnknownGroups(unknown)
         stored_hash = await repo.content_hash(conn, doc.id)
     if stored_hash is not None:
         # Atajo para reintentos: no se vuelve a llamar al modelo.

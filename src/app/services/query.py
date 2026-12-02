@@ -8,7 +8,7 @@ from typing import Literal
 import asyncpg
 
 from app.core.config import settings
-from app.core.errors import AppError
+from app.domain.errors import AnswerUnavailable, GroupNotAuthorized
 from app.embedders.base import Embedder
 from app.providers.base import ModelProvider, ModelUnavailable
 from app.providers.resilience import call_with_retries
@@ -43,7 +43,7 @@ async def answer(pool: asyncpg.Pool, model: ModelProvider, embedder: Embedder, q
     # 1. Grupo: uno desconocido no llega a buscar nada.
     async with pool.acquire() as conn:
         if not await repo.group_exists(conn, query.group):
-            raise AppError(403, "group_not_authorized", f"Grupo no autorizado: {query.group}")
+            raise GroupNotAuthorized(query.group)
 
     # 2. Búsqueda con el filtro de permisos dentro del SQL.
     [vector] = await embedder.embed([query.question])
@@ -68,7 +68,7 @@ async def answer(pool: asyncpg.Pool, model: ModelProvider, embedder: Embedder, q
             result = QueryResult(await _generate(model, query.question, context, texts), "model")
         except (ModelUnavailable, InvalidModelAnswer) as exc:
             if not settings.fallback_enabled:
-                raise AppError(503, "model_unavailable", "El modelo no está disponible") from exc
+                raise AnswerUnavailable() from exc
             logger.warning("Respuesta con la línea base: %r", exc)
             result = QueryResult(_baseline(query.question, chunks), "fallback")
 

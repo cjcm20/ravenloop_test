@@ -2,7 +2,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from app.core.errors import AppError, register_error_handlers
+from app.core.errors import register_error_handlers
+from app.domain.errors import DomainError, GroupNotAuthorized
 
 
 class Payload(BaseModel):
@@ -20,7 +21,14 @@ def _app_with_error_handlers() -> TestClient:
 
     @app.get("/forbidden")
     async def forbidden():
-        raise AppError(403, "group_not_authorized", "grupo desconocido")
+        raise GroupNotAuthorized("admin")
+
+    @app.get("/unmapped")
+    async def unmapped():
+        class NewDomainError(DomainError):
+            pass
+
+        raise NewDomainError("sin traducción a HTTP")
 
     @app.get("/boom")
     async def boom():
@@ -45,11 +53,18 @@ def test_malformed_json_is_400():
     assert response.json()["error"] == "invalid_request"
 
 
-def test_app_error_keeps_status_and_code():
+def test_domain_error_is_translated_to_its_status_and_code():
     response = _app_with_error_handlers().get("/forbidden")
 
     assert response.status_code == 403
-    assert response.json() == {"error": "group_not_authorized", "detail": "grupo desconocido"}
+    assert response.json() == {"error": "group_not_authorized", "detail": "Grupo no autorizado: admin"}
+
+
+def test_domain_error_without_translation_is_500():
+    response = _app_with_error_handlers().get("/unmapped")
+
+    assert response.status_code == 500
+    assert response.json() == {"error": "internal_error"}
 
 
 def test_unexpected_error_does_not_leak_internals():

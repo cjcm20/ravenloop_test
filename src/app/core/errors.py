@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.domain.errors import AnswerUnavailable, DomainError, GroupNotAuthorized, UnknownGroups
 from app.schemas.error import Error
 
 logger = logging.getLogger(__name__)
@@ -14,15 +15,12 @@ logger = logging.getLogger(__name__)
 # Códigos de error estables para los clientes; el texto de "detail" puede cambiar.
 _HTTP_ERROR_CODES = {400: "invalid_request", 404: "not_found", 405: "method_not_allowed"}
 
-
-class AppError(Exception):
-    """Error esperado de la aplicación: se devuelve tal cual al cliente."""
-
-    def __init__(self, status_code: int, error: str, detail: str | None = None) -> None:
-        super().__init__(detail or error)
-        self.status_code = status_code
-        self.error = error
-        self.detail = detail
+# Único sitio que decide el código HTTP de cada error de dominio.
+_DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
+    UnknownGroups: (400, "unknown_group"),
+    GroupNotAuthorized: (403, "group_not_authorized"),
+    AnswerUnavailable: (503, "model_unavailable"),
+}
 
 
 def _response(status_code: int, error: str, detail: str | None = None) -> JSONResponse:
@@ -44,8 +42,13 @@ async def _validation_error(request: Request, exc: RequestValidationError) -> JS
     return _response(400, "invalid_request", _describe_validation(exc))
 
 
-async def _app_error(request: Request, exc: AppError) -> JSONResponse:
-    return _response(exc.status_code, exc.error, exc.detail)
+async def _domain_error(request: Request, exc: DomainError) -> JSONResponse:
+    mapping = _DOMAIN_ERRORS.get(type(exc))
+    if mapping is None:
+        # Un error de dominio nuevo sin traducción es un fallo nuestro, no del cliente.
+        return await _unexpected_error(request, exc)
+    status_code, error = mapping
+    return _response(status_code, error, str(exc))
 
 
 async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
@@ -61,6 +64,6 @@ async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
 
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _validation_error)
-    app.add_exception_handler(AppError, _app_error)
+    app.add_exception_handler(DomainError, _domain_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(Exception, _unexpected_error)
