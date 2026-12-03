@@ -1,4 +1,6 @@
-# Ravenloop: plataforma de análisis documental con IA
+# Plataforma de análisis documental con IA (prueba técnica)
+
+> **Aviso**: solución a una prueba técnica de un proceso de selección. Es un proyecto personal de evaluación: no es un producto ni código oficial de ninguna empresa, ni está afiliado a ella. Todos los datos son sintéticos y entregados con la prueba, y los riesgos descritos en SECURITY.md se refieren únicamente a esta prueba de concepto.
 
 Servicio que ingiere documentos de fuentes abiertas, extrae entidades y relaciones, y responde preguntas citando sus fuentes, con permisos por documento y grupo. Cumple el contrato de `openapi.yaml` y funciona sin conexión con el modelo simulado de la prueba.
 

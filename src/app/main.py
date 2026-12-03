@@ -33,7 +33,7 @@ async def lifespan(app: FastAPI):
         await app.state.engine.dispose()
 
 
-app = FastAPI(title="Ravenloop", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Prueba técnica: análisis documental con IA", version="0.1.0", lifespan=lifespan)
 register_error_handlers(app)
 app.add_middleware(RequestContextMiddleware)
 app.include_router(health.router)
