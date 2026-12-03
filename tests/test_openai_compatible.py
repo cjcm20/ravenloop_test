@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from app.providers.base import ModelUnavailable
+from app.domain.ports import ModelUnavailable
 from app.providers.openai_compatible import OpenAICompatibleProvider
 from app.providers.resilience import call_with_retries
 

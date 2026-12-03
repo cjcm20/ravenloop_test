@@ -3,8 +3,8 @@ import json
 import logging
 from app.domain.errors import UnknownGroups
 from app.domain.models import Document, Entity, ExtractionStatus, IngestResult, Relation
-from app.embedders.base import Embedder
-from app.providers.base import ModelProvider, ModelUnavailable
+from app.domain.ports import Embedder
+from app.domain.ports import ModelProvider, ModelUnavailable
 from app.repositories.documents import DocumentRepository
 from app.services.chunking import build_chunks
 from app.services.extraction import InvalidModelOutput, regex_extract, sorted_extraction, validate_extraction

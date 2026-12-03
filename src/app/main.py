@@ -9,7 +9,7 @@ from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.embedders.factory import build_embedder
 from app.providers.factory import build_provider
-from app.repositories.db import create_engine
+from app.repositories.db import create_engine, database_probe
 from app.repositories.documents import DocumentRepository
 from app.repositories.search import SearchRepository
 
@@ -21,6 +21,7 @@ async def lifespan(app: FastAPI):
     app.state.engine = create_engine(
         settings.database_url, pool_size=settings.db_pool_size, pool_timeout_s=settings.db_pool_timeout_s
     )
+    app.state.database_probe = database_probe(app.state.engine)
     app.state.documents = DocumentRepository(app.state.engine)
     app.state.search = SearchRepository(app.state.engine)
     app.state.model = build_provider(settings)

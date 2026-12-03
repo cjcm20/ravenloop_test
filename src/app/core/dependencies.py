@@ -4,16 +4,14 @@ con app.dependency_overrides, sin tocar el estado de la aplicación."""
 from typing import Annotated
 
 from fastapi import Depends, Request
-from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.embedders.base import Embedder
-from app.providers.base import ModelProvider
+from app.domain.ports import Embedder, HealthProbe, ModelProvider
 from app.repositories.documents import DocumentRepository
 from app.repositories.search import SearchRepository
 
 
-def get_engine(request: Request) -> AsyncEngine:
-    return request.app.state.engine
+def get_database_probe(request: Request) -> HealthProbe:
+    return request.app.state.database_probe
 
 
 def get_documents(request: Request) -> DocumentRepository:
@@ -32,7 +30,7 @@ def get_embedder(request: Request) -> Embedder:
     return request.app.state.embedder
 
 
-EngineDep = Annotated[AsyncEngine, Depends(get_engine)]
+DatabaseProbeDep = Annotated[HealthProbe, Depends(get_database_probe)]
 DocumentsDep = Annotated[DocumentRepository, Depends(get_documents)]
 SearchDep = Annotated[SearchRepository, Depends(get_search)]
 ModelDep = Annotated[ModelProvider, Depends(get_model)]

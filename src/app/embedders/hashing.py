@@ -3,7 +3,7 @@ import math
 from collections import Counter
 
 from app.domain.text import tokenize
-from app.embedders.base import EMBEDDING_DIM, Embedder
+from app.domain.ports import EMBEDDING_DIM, Embedder
 
 
 def _bucket(token: str) -> tuple[int, float]:

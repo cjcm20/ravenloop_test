@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-from app.embedders.base import EMBEDDING_DIM
+from app.domain.ports import EMBEDDING_DIM
 from app.embedders.hashing import HashingEmbedder
 
 embedder = HashingEmbedder()

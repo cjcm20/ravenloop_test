@@ -9,8 +9,8 @@ from app.core.config import settings
 from app.domain.errors import AnswerUnavailable, GroupNotAuthorized
 from app.domain.models import Answer, Chunk, Question, Source
 from app.domain.text import shared_words, split_sentences
-from app.embedders.base import Embedder
-from app.providers.base import ModelProvider, ModelUnavailable
+from app.domain.ports import Embedder
+from app.domain.ports import ModelProvider, ModelUnavailable
 from app.repositories.search import SearchRepository
 from app.services.baseline import extractive_answer
 

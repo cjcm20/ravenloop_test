@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from app.main import app
-from app.providers.base import ModelProvider
+from app.domain.ports import ModelProvider
 from app.domain.models import Document
 from app.services.ingest import ingest_document
 from tests.conftest import load_document

@@ -1,5 +1,5 @@
 from app.core.config import Settings
-from app.embedders.base import Embedder
+from app.domain.ports import Embedder
 
 
 def build_embedder(settings: Settings) -> Embedder:

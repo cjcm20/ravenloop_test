@@ -3,7 +3,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
-from app.providers.base import ModelProvider, ModelUnavailable
+from app.domain.ports import ModelProvider, ModelUnavailable
 
 logger = logging.getLogger(__name__)
 

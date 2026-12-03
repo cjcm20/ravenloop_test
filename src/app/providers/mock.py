@@ -1,6 +1,6 @@
 from mock_model import MockModel
 
-from app.providers.base import ModelProvider
+from app.domain.ports import ModelProvider
 
 
 class MockProvider(ModelProvider):

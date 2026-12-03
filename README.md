@@ -33,7 +33,7 @@ La documentación interactiva de la API está en `http://localhost:8000/docs`.
 ## Tests y evaluación
 
 ```bash
-docker compose run --rm --build tests   # 125 tests, base de datos propia y mock en proceso
+docker compose run --rm --build tests   # 128 tests, base de datos propia y mock en proceso
 docker compose run --rm --build eval    # suite de evaluación (EVALUATION.md)
 ```
 
@@ -93,10 +93,10 @@ src/app/
   main.py            app, ciclo de vida, rutas y middleware
   api/               routers (health, documents, query) y mappers.py: contrato HTTP ↔ dominio
   core/              lo transversal: config, errores (traducción a HTTP), dependencias, middleware y logs
-  domain/            modelos y errores del dominio y tratamiento de texto, sin dependencias de frameworks
+  domain/            modelos, errores y puertos (ModelProvider, Embedder, HealthProbe) del dominio y tratamiento de texto, sin frameworks
   schemas/           modelos pydantic del contrato HTTP (solo los usa api/)
-  providers/         interfaz ModelProvider, adaptadores mock, http y openai_compatible, prompts, reintentos
-  embedders/         interfaz Embedder y embedder hashing
+  providers/         adaptadores de modelo (mock, http, openai_compatible), prompts y reintentos
+  embedders/         embedder hashing y su fábrica
   services/          ingesta, consulta, extracción, fragmentación y línea base
   repositories/      motor de SQLAlchemy, tablas (tables.py) y acceso a datos de documentos y de búsqueda
 migrations/          migraciones de Alembic (las aplica el servicio migrate)

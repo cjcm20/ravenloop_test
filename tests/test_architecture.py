@@ -1,8 +1,10 @@
 """Reglas de dependencia entre capas, comprobadas leyendo los imports (sin ejecutar el código).
 
 domain/        no depende de ninguna otra capa ni de frameworks.
-services/      no conoce HTTP ni la base de datos: usa el dominio y los repositorios.
+services/      no conoce HTTP ni la base de datos: usa el dominio, sus puertos y los repositorios.
 repositories/  no conoce HTTP: guarda y devuelve modelos de dominio.
+api/           no conoce la base de datos ni los adaptadores: recibe lo que necesita por dependencias.
+schemas/       es el contrato HTTP: no depende de ninguna otra capa.
 """
 
 import ast
@@ -20,9 +22,15 @@ FORBIDDEN = {
     ],
     "services": [
         "app.api", "app.schemas", "app.core.dependencies", "app.core.errors", "app.repositories.db",
-        "app.repositories.tables", "fastapi", "starlette", "sqlalchemy", "asyncpg",
+        "app.repositories.tables", "app.providers", "app.embedders", "fastapi", "starlette", "sqlalchemy",
+        "asyncpg",
     ],
     "repositories": ["app.api", "app.schemas", "app.services", "fastapi", "starlette"],
+    "api": ["app.repositories", "app.providers", "app.embedders", "sqlalchemy", "asyncpg", "httpx"],
+    "schemas": [
+        "app.api", "app.core", "app.domain", "app.services", "app.repositories", "app.providers", "app.embedders",
+        "fastapi", "sqlalchemy",
+    ],
 }
 
 

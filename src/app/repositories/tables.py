@@ -17,7 +17,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import TIMESTAMP, TSVECTOR
 
-from app.embedders.base import EMBEDDING_DIM
+from app.domain.ports import EMBEDDING_DIM
 
 metadata = MetaData()
 

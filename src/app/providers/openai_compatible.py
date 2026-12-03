@@ -6,7 +6,8 @@ from pathlib import Path
 
 import httpx
 
-from app.providers.base import ModelProvider, ModelUnavailable, http_error
+from app.domain.ports import ModelProvider, ModelUnavailable
+from app.providers.http_errors import http_error
 
 PROMPTS_DIR = Path(__file__).with_name("prompts")
 PROMPT_VERSION = "v1"

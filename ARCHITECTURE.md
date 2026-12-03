@@ -82,6 +82,8 @@ flowchart LR
 ### 3.3 Modelo de datos
 **Capas**: `domain/` (modelos y errores, sin dependencias de frameworks), `services/` (casos de uso sobre el dominio), `repositories/` (guardan y devuelven modelos de dominio) y `api/` (contrato HTTP de `schemas/` y su traducción al dominio en `api/mappers.py`). `tests/test_architecture.py` comprueba estas reglas leyendo los imports.
 
+**Puertos** (`domain/ports.py`): `ModelProvider`, `Embedder` y `HealthProbe` son lo que el dominio necesita del exterior. `services/` y `api/` dependen de ellos, nunca de `providers/`, `embedders/` ni SQLAlchemy; las implementaciones se montan en `main.py` y llegan por las dependencias de `core/dependencies.py`. Por ejemplo, `/health` recibe una comprobación de la base de datos ya preparada (`repositories/db.py::database_probe`) en lugar del motor de SQLAlchemy.
+
 **Validación en dos niveles**: `schemas/` valida la forma del contrato (tipos, campos obligatorios, longitudes) y devuelve 400 antes de entrar al dominio. Las reglas del documento (campos no vacíos, al menos un grupo, grupos sin duplicados y ordenados, texto de hasta 1 000 000 caracteres) las aplica el propio `Document` al construirse, así que se cumplen también si el documento llega por otra entrada, como un worker de cola. Si las incumple, `InvalidDocument` → 400 `invalid_request`.
 
 **Contrato independiente del dominio**: `schemas/` escribe sus enums y límites de forma literal, sin importarlos del dominio. `tests/test_contract.py` comprueba que coinciden con `openapi.yaml` (enums de `Entity.type`, `DocumentOut.status`, `Health` y el `maxLength` de la pregunta) y con el dominio (tipos de entidad y límite de texto). Así, añadir un tipo de entidad en el dominio no cambia el contrato público en silencio: el test falla hasta que se decide de forma explícita.
@@ -97,13 +99,13 @@ El esquema está en `repositories/tables.py` (SQLAlchemy Core) y se aplica con m
 - **Roles**: la API se conecta con un rol (`POSTGRES_APP_USER`) que solo puede leer `groups` y leer e insertar en las demás tablas; no actualiza, no borra ni crea tablas. Migrar y limpiar en tests y evaluación lo hace el propietario. Lo comprueba `tests/test_migrations.py`.
 
 ### 3.4 Embeddings
-- Interfaz `Embedder`, elegida con `EMBEDDER`. Implementado: `hashing`. Cada palabra (en minúsculas, sin tildes ni palabras vacías) se proyecta en una de 384 posiciones con `blake2b` y el vector se normaliza. Sin red ni dependencias y siempre con el mismo resultado, también entre reinicios. Solo encuentra palabras compartidas, no sinónimos.
+- Puerto `Embedder` (`domain/ports.py`), implementación elegida con `EMBEDDER`. Implementado: `hashing`. Cada palabra (en minúsculas, sin tildes ni palabras vacías) se proyecta en una de 384 posiciones con `blake2b` y el vector se normaliza. Sin red ni dependencias y siempre con el mismo resultado, también entre reinicios. Solo encuentra palabras compartidas, no sinónimos.
 - Previsto: `minilm`, modelo MiniLM en ONNX con `fastembed` (sin PyTorch) metido en la imagen al construirla, preferiblemente multilingüe porque los documentos están en español, siempre que la imagen quede por debajo de 500 MB. También produce 384 dimensiones.
 - Los vectores de embedders distintos no son comparables: se guarda el embedder de cada fragmento y cambiar de embedder exige volver a indexar.
 - **Búsqueda híbrida**: el ranking de texto completo (con semántica "alguna palabra", no "todas") y el vectorial se combinan con *Reciprocal Rank Fusion* (k = 60) en SQL. El texto completo compensa las limitaciones de `hashing`; el vector, las de las coincidencias exactas. Una pregunta sin palabras útiles da el vector cero y solo usa el texto completo.
 
 ### 3.5 Capa de acceso a modelos
-- Interfaz `ModelProvider` con `extract`, `generate` y `health`, la misma del mock pero asíncrona.
+- Puerto `ModelProvider` en `domain/ports.py`, con `extract`, `generate` y `health`: la interfaz del mock, pero asíncrona. Junto a él, `ModelUnavailable`, el único error que los servicios capturan. Los adaptadores de `providers/` lo implementan; servicios y API solo conocen el puerto.
 - Adaptadores, elegidos con `MODEL_PROVIDER`:
 
 | Adaptador | Cubre | Estado |

@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from app.core.config import settings
 from app.core.dependencies import get_model
 from app.main import app
-from app.providers.base import ModelProvider, ModelUnavailable
+from app.domain.ports import ModelProvider, ModelUnavailable
 from evaluation.cases import CASES, Case, check
 
 ROOT = Path(__file__).resolve().parent.parent

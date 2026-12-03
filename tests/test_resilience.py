@@ -3,7 +3,7 @@ import asyncio
 import pytest
 
 from app.core.config import settings
-from app.providers.base import ModelProvider, ModelUnavailable
+from app.domain.ports import ModelProvider, ModelUnavailable
 from app.providers.factory import build_provider
 from app.providers.resilience import ResilientProvider
 

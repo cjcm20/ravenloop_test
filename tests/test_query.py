@@ -2,7 +2,7 @@ import pytest
 
 from app.core.config import settings
 from app.main import app
-from app.providers.base import ModelProvider
+from app.domain.ports import ModelProvider
 from app.schemas.query import MAX_QUESTION_CHARS
 from app.services.query import NO_SUPPORT_ANSWER
 from tests.conftest import load_document

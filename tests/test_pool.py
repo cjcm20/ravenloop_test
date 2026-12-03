@@ -10,7 +10,7 @@ import time
 
 from app.core.config import settings
 from app.embedders.hashing import HashingEmbedder
-from app.providers.base import ModelProvider
+from app.domain.ports import ModelProvider
 from app.providers.resilience import ResilientProvider
 from app.repositories.db import create_engine
 from app.repositories.documents import DocumentRepository

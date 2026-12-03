@@ -1,5 +1,5 @@
 from app.core.config import Settings
-from app.providers.base import ModelProvider
+from app.domain.ports import ModelProvider
 from app.providers.resilience import ResilientProvider
 
 

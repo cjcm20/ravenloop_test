@@ -9,7 +9,7 @@ from sqlalchemy import bindparam, exists, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.domain.models import Chunk
-from app.embedders.base import EMBEDDING_DIM
+from app.domain.ports import EMBEDDING_DIM
 from app.repositories.db import autocommit
 from app.repositories.tables import document_groups, documents, groups
 
