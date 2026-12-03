@@ -113,8 +113,8 @@ def test_concurrent_requests_with_same_id_create_one_document(client, db):
 
     async def two_at_once():
         return await asyncio.gather(
-            ingest_document(state.engine, state.model, state.embedder, doc),
-            ingest_document(state.engine, state.model, state.embedder, doc),
+            ingest_document(state.documents, state.model, state.embedder, doc),
+            ingest_document(state.documents, state.model, state.embedder, doc),
         )
 
     results = client.portal.call(two_at_once)

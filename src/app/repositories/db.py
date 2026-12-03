@@ -18,3 +18,9 @@ def create_engine(url: URL, *, pool_size: int, pool_timeout_s: float) -> AsyncEn
         pool_timeout=pool_timeout_s,
         pool_pre_ping=True,
     )
+
+
+def autocommit(engine: AsyncEngine) -> AsyncEngine:
+    """Mismo pool, pero sin BEGIN/ROLLBACK: para lecturas. La API nunca actualiza ni borra filas, así
+    que una lectura no necesita una transacción que la aísle. Ahorra dos viajes a la base por conexión."""
+    return engine.execution_options(isolation_level="AUTOCOMMIT")

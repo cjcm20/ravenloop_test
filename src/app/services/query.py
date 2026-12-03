@@ -5,15 +5,12 @@ import time
 from dataclasses import dataclass
 from typing import Literal
 
-from sqlalchemy.ext.asyncio import AsyncEngine
-
 from app.core.config import settings
 from app.domain.errors import AnswerUnavailable, GroupNotAuthorized
 from app.domain.text import shared_words, split_sentences
 from app.embedders.base import Embedder
 from app.providers.base import ModelProvider, ModelUnavailable
-from app.repositories import search as repo
-from app.repositories.search import Chunk
+from app.repositories.search import Chunk, SearchRepository
 from app.schemas.query import QueryIn, QueryOut, Source
 from app.services.baseline import extractive_answer
 
@@ -36,27 +33,26 @@ class InvalidModelAnswer(Exception):
     """La respuesta del modelo no tiene la forma {"answer": str, "doc_ids": [str], "no_support": bool}."""
 
 
-async def answer(engine: AsyncEngine, model: ModelProvider, embedder: Embedder, query: QueryIn) -> QueryResult:
+async def answer(repo: SearchRepository, model: ModelProvider, embedder: Embedder, query: QueryIn) -> QueryResult:
     started = time.perf_counter()
 
-    # 1. Grupo: uno desconocido no llega a buscar nada.
-    async with engine.connect() as conn:
-        if not await repo.group_exists(conn, query.group):
-            raise GroupNotAuthorized(query.group)
-
-    # 2. Búsqueda con el filtro de permisos dentro del SQL.
+    # 1. Embedding de la pregunta antes de abrir la conexión: lo lento va fuera de la base.
     [vector] = await embedder.embed([query.question])
     has_words = any(vector)  # vector cero: la similitud coseno no está definida
-    async with engine.connect() as conn:
-        chunks = await repo.hybrid_search(
-            conn, query.group, query.question, vector if has_words else None, embedder.name, settings.retrieval_top_k
+
+    # 2. Grupo, búsqueda con el filtro de permisos dentro del SQL y textos, en una sola conexión.
+    async with repo.read() as reader:
+        if not await reader.group_exists(query.group):
+            raise GroupNotAuthorized(query.group)
+        chunks = await reader.hybrid_search(
+            query.group, query.question, vector if has_words else None, embedder.name, settings.retrieval_top_k
         )
         # Orden del contexto: por la mejor frase de cada documento. Los títulos (posición 0) ayudan a
         # encontrar el documento pero no son respuestas: sus documentos van detrás si no tienen frases.
         # sorted() es estable, así que se conserva el orden de relevancia dentro de cada grupo.
         by_sentence = sorted(chunks, key=lambda chunk: chunk.position == 0)
         doc_ids = list(dict.fromkeys(chunk.doc_id for chunk in by_sentence))[: settings.context_max_docs]
-        texts = await repo.authorized_texts(conn, query.group, doc_ids)
+        texts = await reader.authorized_texts(query.group, doc_ids)
 
     if not texts:
         result = QueryResult(_no_support(), "no_context")

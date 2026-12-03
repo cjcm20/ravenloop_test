@@ -13,6 +13,8 @@ from app.embedders.hashing import HashingEmbedder
 from app.providers.base import ModelProvider
 from app.providers.resilience import ResilientProvider
 from app.repositories.db import create_engine
+from app.repositories.documents import DocumentRepository
+from app.repositories.search import SearchRepository
 from app.schemas.documents import DocumentIn
 from app.schemas.query import QueryIn
 from app.services.ingest import ingest_document
@@ -51,7 +53,8 @@ async def run_with_single_connection(scenario):
     try:
         await admin_execute("DELETE FROM documents WHERE id LIKE 'POOL-%'")
         started = time.perf_counter()
-        result = await asyncio.wait_for(scenario(engine, model, HashingEmbedder()), timeout=10)
+        repos = DocumentRepository(engine), SearchRepository(engine)
+        result = await asyncio.wait_for(scenario(*repos, model, HashingEmbedder()), timeout=10)
         return time.perf_counter() - started, result
     finally:
         await admin_execute("DELETE FROM documents WHERE id LIKE 'POOL-%'")
@@ -59,9 +62,9 @@ async def run_with_single_connection(scenario):
 
 
 def test_concurrent_ingestion_does_not_hold_the_connection_during_the_model():
-    async def scenario(engine, model, embedder):
+    async def scenario(documents, search, model, embedder):
         docs = [document(f"POOL-{i}") for i in range(CONCURRENT)]
-        return await asyncio.gather(*(ingest_document(engine, model, embedder, doc) for doc in docs))
+        return await asyncio.gather(*(ingest_document(documents, model, embedder, doc) for doc in docs))
 
     elapsed, results = asyncio.run(run_with_single_connection(scenario))
 
@@ -70,9 +73,9 @@ def test_concurrent_ingestion_does_not_hold_the_connection_during_the_model():
 
 
 def test_concurrent_duplicates_with_one_connection_create_one_document():
-    async def scenario(engine, model, embedder):
+    async def scenario(documents, search, model, embedder):
         doc = document("POOL-dup")
-        return await asyncio.gather(*(ingest_document(engine, model, embedder, doc) for _ in range(CONCURRENT)))
+        return await asyncio.gather(*(ingest_document(documents, model, embedder, doc) for _ in range(CONCURRENT)))
 
     _, results = asyncio.run(run_with_single_connection(scenario))
 
@@ -80,11 +83,11 @@ def test_concurrent_duplicates_with_one_connection_create_one_document():
 
 
 def test_concurrent_queries_do_not_hold_the_connection_during_the_model():
-    async def scenario(engine, model, embedder):
-        await ingest_document(engine, model, embedder, document("POOL-q"))
+    async def scenario(documents, search, model, embedder):
+        await ingest_document(documents, model, embedder, document("POOL-q"))
         started = time.perf_counter()
         question = QueryIn(user="u", group="soc", question="¿Qué usa Zorro Plata?")
-        results = await asyncio.gather(*(answer(engine, model, embedder, question) for _ in range(CONCURRENT)))
+        results = await asyncio.gather(*(answer(search, model, embedder, question) for _ in range(CONCURRENT)))
         return time.perf_counter() - started, results
 
     _, (queries_elapsed, results) = asyncio.run(run_with_single_connection(scenario))

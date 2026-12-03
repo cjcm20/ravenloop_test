@@ -3,12 +3,10 @@ import json
 import logging
 from typing import Literal
 
-from sqlalchemy.ext.asyncio import AsyncEngine
-
 from app.domain.errors import UnknownGroups
 from app.embedders.base import Embedder
 from app.providers.base import ModelProvider, ModelUnavailable
-from app.repositories import documents as repo
+from app.repositories.documents import DocumentRepository
 from app.schemas.documents import DocumentIn, DocumentOut, Entity, Relation
 from app.services.chunking import build_chunks
 from app.services.extraction import InvalidModelOutput, regex_extract, sorted_extraction, validate_extraction
@@ -23,7 +21,7 @@ def content_hash(doc: DocumentIn) -> str:
 
 
 async def ingest_document(
-    engine: AsyncEngine,
+    repo: DocumentRepository,
     model: ModelProvider,
     embedder: Embedder,
     doc: DocumentIn,
@@ -35,30 +33,26 @@ async def ingest_document(
     """
     doc_hash = content_hash(doc)
 
-    async with engine.connect() as conn:
-        unknown = await repo.unknown_groups(conn, doc.groups)
-        if unknown:
-            raise UnknownGroups(unknown)
-        stored_hash = await repo.content_hash(conn, doc.id)
-    if stored_hash is not None:
+    # 1. Lectura corta: rechazar pronto, sin llamar al modelo.
+    precheck = await repo.precheck(doc.id, doc.groups)
+    if precheck.unknown_groups:
+        raise UnknownGroups(precheck.unknown_groups)
+    if precheck.stored_hash is not None:
         # Atajo para reintentos: no se vuelve a llamar al modelo.
-        return await _already_ingested(engine, doc, doc_hash, stored_hash), False
+        return await _already_ingested(repo, doc, doc_hash), False
 
-    # El modelo y los embeddings se calculan fuera de la transacción para no retenerla.
+    # 2. Trabajo lento sin ninguna conexión abierta.
     entities, relations, extraction_status = await _extract(model, doc.text)
     chunks = build_chunks(doc.title, doc.text)
     vectors = await embedder.embed(chunks)
 
-    async with engine.begin() as conn:
-        inserted = await repo.insert_document(conn, doc, doc_hash, extraction_status)
-        if inserted:
-            await repo.insert_details(conn, doc, chunks, vectors, embedder.name, entities, relations)
-
+    # 3. Una única transacción para guardarlo todo.
+    inserted = await repo.save_ingested(
+        doc, doc_hash, extraction_status, chunks, vectors, embedder.name, entities, relations
+    )
     if not inserted:
         # Otra petición con el mismo id ganó la carrera entre la comprobación y la inserción.
-        async with engine.connect() as conn:
-            stored_hash = await repo.content_hash(conn, doc.id)
-        return await _already_ingested(engine, doc, doc_hash, stored_hash), False
+        return await _already_ingested(repo, doc, doc_hash), False
 
     logger.info(
         "Documento ingerido",
@@ -79,10 +73,13 @@ async def _extract(model: ModelProvider, text: str) -> tuple[list[Entity], list[
         return regex_extract(text), [], "fallback"
 
 
-async def _already_ingested(engine: AsyncEngine, doc: DocumentIn, doc_hash: str, stored_hash: str | None) -> DocumentOut:
-    if stored_hash != doc_hash:
+async def _already_ingested(repo: DocumentRepository, doc: DocumentIn, doc_hash: str) -> DocumentOut:
+    stored = await repo.stored_extraction(doc.id)
+    if stored is None:
+        # Solo si alguien borró el documento entre medias; la API nunca borra.
+        raise RuntimeError(f"El documento {doc.id} existía y ya no está")
+    if stored.content_hash != doc_hash:
         # Gana la primera versión: actualizar sería otra operación que el contrato no define.
         logger.warning("Mismo id con contenido distinto; se conserva la primera versión", extra={"doc_id": doc.id})
-    async with engine.connect() as conn:
-        entities, relations = sorted_extraction(*await repo.extraction(conn, doc.id))
+    entities, relations = sorted_extraction(stored.entities, stored.relations)
     return DocumentOut(id=doc.id, status="already_ingested", entities=entities, relations=relations)

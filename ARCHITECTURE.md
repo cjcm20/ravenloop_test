@@ -137,11 +137,17 @@ El flujo de una consulta lo implementa `services/query.py::answer()`, con pasos 
 
 | Paso | Ingesta (`services/ingest.py`) | Consulta (`services/query.py`) |
 |---|---|---|
-| Lectura corta | Grupos desconocidos (400) e id existente (409 sin llamar al modelo) | Grupo (403); después, búsqueda y texto de los documentos autorizados |
-| Trabajo lento, **0 conexiones** | Extracción con el LLM, fragmentación y embeddings | Generación con el LLM |
-| Escritura | Una transacción: documento, grupos, fragmentos, entidades y relaciones | – |
+| Lectura corta | `precheck`: grupos desconocidos (400) e id existente (409 sin llamar al modelo) | – |
+| Trabajo lento, **0 conexiones** | Extracción con el LLM, fragmentación y embeddings | Embedding de la pregunta |
+| Base de datos | `save_ingested`: una transacción con documento, grupos, fragmentos, entidades y relaciones | `read()`: una sola conexión para grupo (403), búsqueda y textos autorizados |
+| Trabajo lento, **0 conexiones** | – | Generación con el LLM |
 
-- **Por qué la lectura previa y no "nada antes del LLM"**: sin ella, cada reintento o duplicado pagaría la llamada al modelo (segundos y, en la nube, dinero) para acabar en un 409, y un grupo desconocido también. Son milisegundos y la conexión se devuelve antes de llamar al modelo.
+- **Los servicios no ven conexiones**: `DocumentRepository` y `SearchRepository` (`repositories/`) abren y devuelven la conexión dentro de cada método o bloque `read()`, así que un servicio no puede retenerla durante el LLM aunque quiera.
+- **Lecturas sin transacción** (`AUTOCOMMIT`, mismo pool): SQLAlchemy abriría `BEGIN` y `ROLLBACK` también al leer, dos viajes a la base por conexión. La API nunca actualiza ni borra filas, así que una lectura no necesita aislarse. Las escrituras siguen en una transacción.
+- **`pool_pre_ping` activado**: comprueba cada conexión al sacarla del pool (~1 ms). Se mantiene porque, si PostgreSQL se reinicia, descarta las conexiones muertas sin que falle ninguna petición.
+- **Coste medido de SQLAlchemy** (mock, mediana de `/query` en la evaluación): ~11,7 ms con asyncpg directo, ~16,3 ms con SQLAlchemy sin ajustes y ~13,8 ms con lecturas sin transacción y una sola conexión por consulta.
+
+- **Por qué la lectura previa en la ingesta y no "nada antes del LLM"**: sin ella, cada reintento o duplicado pagaría la llamada al modelo (segundos y, en la nube, dinero) para acabar en un 409, y un grupo desconocido también. Son milisegundos y la conexión se devuelve antes de llamar al modelo. En la consulta, en cambio, el embedding va primero y un grupo desconocido lo calcula antes de su 403: con `hashing` no cuesta nada, y ahorra una conexión por consulta.
 - **Consecuencia**: con el pool por defecto (10 conexiones), las conexiones solo limitan la parte de base de datos de cada petición, que dura milisegundos; las peticiones que esperan al modelo no ocupan ninguna.
 - **Verificación**: `tests/test_pool.py` ejecuta 10 ingestas y 10 consultas a la vez con un pool de **una** conexión y un modelo que tarda 0,3 s. Si alguna retuviera la conexión durante el modelo, irían de una en una (≈ 3 s) y el test falla; cumpliendo la regla tardan lo que una sola llamada.
 - **Pool agotado**: el pool de SQLAlchemy tiene un tamaño fijo (`DB_POOL_SIZE`) y una espera máxima (`DB_POOL_TIMEOUT_S`); si no queda ninguna conexión libre responde 503 `database_busy` en lugar de esperar sin límite.
