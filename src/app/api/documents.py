@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Response
 
+from app.api.mappers import to_document, to_document_out
 from app.core.dependencies import DocumentsDep, EmbedderDep, ModelDep
 from app.schemas.documents import DocumentIn, DocumentOut
 from app.schemas.error import Error
@@ -17,7 +18,7 @@ router = APIRouter()
 async def create_document(
     doc: DocumentIn, response: Response, documents: DocumentsDep, model: ModelDep, embedder: EmbedderDep
 ) -> DocumentOut:
-    result, created = await ingest_document(documents, model, embedder, doc)
-    if not created:
+    result = await ingest_document(documents, model, embedder, to_document(doc))
+    if not result.created:
         response.status_code = 409
-    return result
+    return to_document_out(result)

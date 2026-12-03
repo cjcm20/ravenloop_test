@@ -8,7 +8,7 @@ Nunca redacta texto nuevo, así que no puede inventar.
 from dataclasses import dataclass
 
 from app.domain.text import shared_words
-from app.repositories.search import Chunk
+from app.domain.models import Chunk
 
 # Mismo umbral que el mock: con menos de dos palabras en común no se considera respaldo.
 MIN_SHARED_WORDS = 2

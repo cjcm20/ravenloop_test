@@ -15,8 +15,7 @@ from app.providers.resilience import ResilientProvider
 from app.repositories.db import create_engine
 from app.repositories.documents import DocumentRepository
 from app.repositories.search import SearchRepository
-from app.schemas.documents import DocumentIn
-from app.schemas.query import QueryIn
+from app.domain.models import Document, Question
 from app.services.ingest import ingest_document
 from app.services.query import answer
 from tests.conftest import admin_execute
@@ -42,8 +41,8 @@ class SlowModel(ModelProvider):
         return True
 
 
-def document(doc_id: str) -> DocumentIn:
-    return DocumentIn(id=doc_id, title="Prueba de pool", text="Zorro Plata usa KeyNido.", groups=["soc"])
+def document(doc_id: str) -> Document:
+    return Document(doc_id, "Prueba de pool", "Zorro Plata usa KeyNido.", ("soc",))
 
 
 async def run_with_single_connection(scenario):
@@ -68,7 +67,7 @@ def test_concurrent_ingestion_does_not_hold_the_connection_during_the_model():
 
     elapsed, results = asyncio.run(run_with_single_connection(scenario))
 
-    assert all(created for _, created in results)
+    assert all(result.created for result in results)
     assert elapsed < MAX_TOTAL_S, f"{elapsed:.2f} s: alguna ingesta retuvo la conexión durante el modelo"
 
 
@@ -79,14 +78,14 @@ def test_concurrent_duplicates_with_one_connection_create_one_document():
 
     _, results = asyncio.run(run_with_single_connection(scenario))
 
-    assert sorted(created for _, created in results) == [False] * (CONCURRENT - 1) + [True]
+    assert sorted(result.created for result in results) == [False] * (CONCURRENT - 1) + [True]
 
 
 def test_concurrent_queries_do_not_hold_the_connection_during_the_model():
     async def scenario(documents, search, model, embedder):
         await ingest_document(documents, model, embedder, document("POOL-q"))
         started = time.perf_counter()
-        question = QueryIn(user="u", group="soc", question="¿Qué usa Zorro Plata?")
+        question = Question(user="u", group="soc", text="¿Qué usa Zorro Plata?")
         results = await asyncio.gather(*(answer(search, model, embedder, question) for _ in range(CONCURRENT)))
         return time.perf_counter() - started, results
 

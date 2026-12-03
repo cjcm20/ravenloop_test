@@ -1,12 +1,11 @@
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints, field_validator
 
+from app.domain.models import EntityType
+
 # Límite propio: el contrato no fija tamaño y un texto enorme bloquearía la ingesta.
 MAX_TEXT_CHARS = 1_000_000
-
-EntityType = Literal["ACTOR", "MALWARE", "IP", "DOMAIN", "HASH", "ORG", "LOCATION", "OTHER"]
-ENTITY_TYPES: tuple[str, ...] = get_args(EntityType)
 
 
 def _text(max_length: int):

@@ -3,12 +3,12 @@ fragmentos ni documentos que el grupo no puede leer, aunque el código Python tu
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import bindparam, exists, select, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app.domain.models import Chunk
 from app.embedders.base import EMBEDDING_DIM
 from app.repositories.db import autocommit
 from app.repositories.tables import document_groups, documents, groups
@@ -56,13 +56,6 @@ ORDER BY f.score DESC, f.doc_id, f.position
 LIMIT :limit
 """).bindparams(bindparam("vector", type_=Vector(EMBEDDING_DIM)))
 
-
-@dataclass(frozen=True)
-class Chunk:
-    doc_id: str
-    position: int
-    text: str
-    score: float
 
 
 class SearchRepository:

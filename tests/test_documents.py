@@ -4,7 +4,7 @@ import pytest
 
 from app.main import app
 from app.providers.base import ModelProvider
-from app.schemas.documents import DocumentIn
+from app.domain.models import Document
 from app.services.ingest import ingest_document
 from tests.conftest import load_document
 
@@ -108,7 +108,8 @@ def test_retry_does_not_call_the_model_again(client, use_model):
 
 
 def test_concurrent_requests_with_same_id_create_one_document(client, db):
-    doc = DocumentIn(**load_document("D02"))
+    raw = load_document("D02")
+    doc = Document(raw["id"], raw["title"], raw["text"], tuple(sorted(raw["groups"])))
     state = app.state
 
     async def two_at_once():
@@ -119,7 +120,7 @@ def test_concurrent_requests_with_same_id_create_one_document(client, db):
 
     results = client.portal.call(two_at_once)
 
-    assert sorted(created for _, created in results) == [False, True]
+    assert sorted(result.created for result in results) == [False, True]
     assert db("SELECT count(*) AS n FROM documents WHERE id = 'D02'")[0]["n"] == 1
     assert db("SELECT count(*) AS n FROM chunks WHERE doc_id = 'D02'")[0]["n"] == 4
 

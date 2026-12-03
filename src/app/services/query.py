@@ -7,11 +7,11 @@ from typing import Literal
 
 from app.core.config import settings
 from app.domain.errors import AnswerUnavailable, GroupNotAuthorized
+from app.domain.models import Answer, Chunk, Question, Source
 from app.domain.text import shared_words, split_sentences
 from app.embedders.base import Embedder
 from app.providers.base import ModelProvider, ModelUnavailable
-from app.repositories.search import Chunk, SearchRepository
-from app.schemas.query import QueryIn, QueryOut, Source
+from app.repositories.search import SearchRepository
 from app.services.baseline import extractive_answer
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,7 @@ AnswerMode = Literal["model", "fallback", "no_context"]
 
 @dataclass(frozen=True)
 class QueryResult:
-    out: QueryOut
+    answer: Answer
     mode: AnswerMode
 
 
@@ -33,26 +33,26 @@ class InvalidModelAnswer(Exception):
     """La respuesta del modelo no tiene la forma {"answer": str, "doc_ids": [str], "no_support": bool}."""
 
 
-async def answer(repo: SearchRepository, model: ModelProvider, embedder: Embedder, query: QueryIn) -> QueryResult:
+async def answer(repo: SearchRepository, model: ModelProvider, embedder: Embedder, question: Question) -> QueryResult:
     started = time.perf_counter()
 
     # 1. Embedding de la pregunta antes de abrir la conexión: lo lento va fuera de la base.
-    [vector] = await embedder.embed([query.question])
+    [vector] = await embedder.embed([question.text])
     has_words = any(vector)  # vector cero: la similitud coseno no está definida
 
     # 2. Grupo, búsqueda con el filtro de permisos dentro del SQL y textos, en una sola conexión.
     async with repo.read() as reader:
-        if not await reader.group_exists(query.group):
-            raise GroupNotAuthorized(query.group)
+        if not await reader.group_exists(question.group):
+            raise GroupNotAuthorized(question.group)
         chunks = await reader.hybrid_search(
-            query.group, query.question, vector if has_words else None, embedder.name, settings.retrieval_top_k
+            question.group, question.text, vector if has_words else None, embedder.name, settings.retrieval_top_k
         )
         # Orden del contexto: por la mejor frase de cada documento. Los títulos (posición 0) ayudan a
         # encontrar el documento pero no son respuestas: sus documentos van detrás si no tienen frases.
         # sorted() es estable, así que se conserva el orden de relevancia dentro de cada grupo.
         by_sentence = sorted(chunks, key=lambda chunk: chunk.position == 0)
         doc_ids = list(dict.fromkeys(chunk.doc_id for chunk in by_sentence))[: settings.context_max_docs]
-        texts = await reader.authorized_texts(query.group, doc_ids)
+        texts = await reader.authorized_texts(question.group, doc_ids)
 
     if not texts:
         result = QueryResult(_no_support(), "no_context")
@@ -60,21 +60,21 @@ async def answer(repo: SearchRepository, model: ModelProvider, embedder: Embedde
         # 3. Contexto: solo documentos autorizados, con un límite de tamaño.
         context = _build_context(doc_ids, texts)
         try:
-            result = QueryResult(await _generate(model, query.question, context, texts), "model")
+            result = QueryResult(await _generate(model, question.text, context, texts), "model")
         except (ModelUnavailable, InvalidModelAnswer) as exc:
             if not settings.fallback_enabled:
                 raise AnswerUnavailable() from exc
             logger.warning("Respuesta con la línea base: %r", exc)
-            result = QueryResult(_baseline(query.question, chunks), "fallback")
+            result = QueryResult(_baseline(question.text, chunks), "fallback")
 
     logger.info(
         "Consulta respondida",
         extra={
-            "user": query.user,
-            "group": query.group,
+            "user": question.user,
+            "group": question.group,
             "mode": result.mode,
-            "no_support": result.out.no_support,
-            "doc_ids": [source.doc_id for source in result.out.sources],
+            "no_support": result.answer.no_support,
+            "doc_ids": [source.doc_id for source in result.answer.sources],
             "latency_ms": round((time.perf_counter() - started) * 1000, 1),
         },
     )
@@ -92,7 +92,7 @@ def _build_context(doc_ids: list[str], texts: dict[str, str]) -> list[dict]:
     return context
 
 
-async def _generate(model: ModelProvider, question: str, context: list[dict], texts: dict[str, str]) -> QueryOut:
+async def _generate(model: ModelProvider, question: str, context: list[dict], texts: dict[str, str]) -> Answer:
     # 4. Generación. El timeout y los reintentos los aplica ResilientProvider.
     raw = await model.generate(question, context)
 
@@ -112,8 +112,8 @@ async def _generate(model: ModelProvider, question: str, context: list[dict], te
 
     if no_support or not cited_ids or not model_answer.strip():
         return _no_support()
-    sources = [Source(doc_id=doc_id, snippet=_snippet(model_answer, texts[doc_id])) for doc_id in cited_ids]
-    return QueryOut(answer=model_answer.strip(), sources=sources, no_support=False)
+    sources = tuple(Source(doc_id, _snippet(model_answer, texts[doc_id])) for doc_id in cited_ids)
+    return Answer(model_answer.strip(), sources, no_support=False)
 
 
 def _snippet(answer_text: str, doc_text: str) -> str:
@@ -124,17 +124,13 @@ def _snippet(answer_text: str, doc_text: str) -> str:
     return max(sentences, key=lambda sentence: shared_words(answer_text, sentence), default=doc_text)
 
 
-def _baseline(question: str, chunks: list[Chunk]) -> QueryOut:
+def _baseline(question: str, chunks: list[Chunk]) -> Answer:
     found = extractive_answer(question, chunks)
     if found is None:
         return _no_support()
-    return QueryOut(
-        answer=found.sentence,
-        sources=[Source(doc_id=found.doc_id, snippet=found.sentence)],
-        no_support=False,
-    )
+    return Answer(found.sentence, (Source(found.doc_id, found.sentence),), no_support=False)
 
 
-def _no_support() -> QueryOut:
+def _no_support() -> Answer:
     # Mensaje fijo: sin respaldo no se devuelve texto redactado por el modelo.
-    return QueryOut(answer=NO_SUPPORT_ANSWER, sources=[], no_support=True)
+    return Answer(NO_SUPPORT_ANSWER, (), no_support=True)

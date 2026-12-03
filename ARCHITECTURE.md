@@ -80,6 +80,8 @@ flowchart LR
 - **Descartado**: Kafka, por el peso operativo para este volumen.
 
 ### 3.3 Modelo de datos
+**Capas**: `domain/` (modelos y errores, sin dependencias de frameworks), `services/` (casos de uso sobre el dominio), `repositories/` (guardan y devuelven modelos de dominio) y `api/` (contrato HTTP de `schemas/` y su traducción al dominio en `api/mappers.py`). `tests/test_architecture.py` comprueba estas reglas leyendo los imports.
+
 El esquema está en `repositories/tables.py` (SQLAlchemy Core) y se aplica con migraciones de Alembic (`migrations/`), que ejecuta el servicio `migrate` con el usuario propietario antes de arrancar la API. `tests/test_migrations.py` comprueba que las tablas y las migraciones describen el mismo esquema. La búsqueda híbrida se escribe en SQL (`text()` con parámetros con nombre): en el lenguaje de SQLAlchemy sería más difícil de leer.
 
 - `groups(name, description)`: grupos válidos. Un grupo desconocido recibe 403 en `/query` y 400 en la ingesta.

@@ -1,4 +1,4 @@
-from app.repositories.search import Chunk
+from app.domain.models import Chunk
 from app.services.baseline import extractive_answer
 
 

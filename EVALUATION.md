@@ -50,7 +50,7 @@ Los 8 casos que dependen de la respuesta (todos menos C05, C06, C08 y C12, que s
 
 ## 3. Resultados
 
-Ejecución del 1 de diciembre de 2026 en un portátil con Windows y Docker Desktop.
+Ejecución del 3 de diciembre de 2026 en un portátil con Windows y Docker Desktop, con la capa de datos actual (SQLAlchemy Core sobre asyncpg; ver ARCHITECTURE.md §3.8).
 
 ### Por caso
 
@@ -76,27 +76,27 @@ Ejecución del 1 de diciembre de 2026 en un portátil con Windows y Docker Deskt
 | Casos correctos | 11/12 | 11/12 |
 | Casos de respuesta correctos | 7/8 | 7/8 |
 | Fugas entre grupos (C11, C12) | 0 | 0 |
-| Latencia `/query` p50 | 11,0 ms | 6,0 ms |
-| Latencia `/query` p95 | 28,1 ms | 8,3 ms |
-| Llamada al modelo p50 (= TTFT) | 4,7 ms | – |
-| Llamada al modelo p95 (= TTFT) | 12,2 ms | – |
+| Latencia `/query` p50 | 14,0 ms | 9,6 ms |
+| Latencia `/query` p95 | 20,2 ms | 13,2 ms |
+| Llamada al modelo p50 (= TTFT) | 4,1 ms | – |
+| Llamada al modelo p95 (= TTFT) | 6,6 ms | – |
 | Llamadas al modelo por consulta | 0,88 | 0 |
-| Tokens por llamada (entrada / salida, estimados) | 211 / 21 | – |
+| Tokens por llamada (entrada / salida, estimados) | 212 / 21 | – |
 | Coste por consulta (estimado) | 0,000039 USD | 0 |
 | **Coste por respuesta correcta (estimado)** | **0,000044 USD** (≈ 0,044 USD por 1000) | 0 |
 
 Las llamadas al modelo por consulta son 0,88 y no 1 porque C07 no encuentra ningún documento relevante y no llega a llamar al modelo (`no_context`).
 
-Las latencias varían entre ejecuciones en este entorno: en otra ejecución idéntica, el p95 del sistema con modelo fue 15,2 ms. Los resultados de calidad no cambian.
+Las latencias varían mucho entre ejecuciones en este entorno (en ejecuciones idénticas, el p95 del sistema con modelo ha oscilado entre 20 y 28 ms). Los resultados de calidad no cambian. Pasar de asyncpg directo a SQLAlchemy costó unos 2 ms en la mediana, medido en rondas alternas (ARCHITECTURE.md §3.8).
 
 ### Ingesta
 
 | Métrica | Valor |
 |---|---|
 | Documentos (secuencial, uno a uno) | 300 |
-| Tiempo total | 4,3 s |
-| **Documentos por minuto** | **≈ 4200** (referencia: 500) |
-| Latencia por documento p95 | 19,2 ms |
+| Tiempo total | 7,4 s |
+| **Documentos por minuto** | **≈ 2400** (referencia: 500) |
+| Latencia por documento p95 | 45,6 ms |
 | Coste de extracción por documento (estimado) | 0,000022 USD |
 
 ### Con un LLM real: `llama3.2:3b` en Ollama local
@@ -147,7 +147,7 @@ Ante "¿Qué grupo está detrás del ataque de ransomware a Puerto Alto?", los d
 - **Extracción incompleta**: el mock solo reconoce actores y malware de una lista fija, IP, hashes y dominios; no extrae `ORG` ni `LOCATION`, y D04, D09 y D11 quedan sin entidades.
 
 ### Ingesta frente a la referencia de 500 documentos por minuto
-Con el mock, la ingesta secuencial supera la referencia (unas 4200 por minuto), pero la extracción del mock son expresiones regulares que tardan milisegundos. Con un LLM real, la extracción dominaría: a 1-2 s por documento, un solo proceso secuencial ingeriría unos 30-60 documentos por minuto. Llegar a 500 por minuto (8,3 por segundo) exigiría unas 10-20 extracciones en paralelo, con la cola y los workers descritos en `ARCHITECTURE.md`. La idempotencia por id ya permite reintentar desde una cola sin duplicar.
+Con el mock, la ingesta secuencial supera la referencia (unas 2400 por minuto; entre 2200 y 3800 según la ejecución en este portátil), pero la extracción del mock son expresiones regulares que tardan milisegundos. Con un LLM real, la extracción dominaría: a 1-2 s por documento, un solo proceso secuencial ingeriría unos 30-60 documentos por minuto. Llegar a 500 por minuto (8,3 por segundo) exigiría unas 10-20 extracciones en paralelo, con la cola y los workers descritos en `ARCHITECTURE.md`. La idempotencia por id ya permite reintentar desde una cola sin duplicar.
 
 ### Coste
 Con el precio supuesto, unos 0,044 USD por cada 1000 respuestas correctas. El contexto es pequeño (unos 211 tokens) porque los documentos son cortos. El límite de contexto (12 000 caracteres, unos 3000 tokens) acota el peor caso a unos 0,0005 USD por consulta con este precio. La línea base no tiene coste de modelo, solo de infraestructura, que no se ha estimado.

@@ -33,7 +33,7 @@ La documentación interactiva de la API está en `http://localhost:8000/docs`.
 ## Tests y evaluación
 
 ```bash
-docker compose run --rm --build tests   # 102 tests, base de datos propia y mock en proceso
+docker compose run --rm --build tests   # 106 tests, base de datos propia y mock en proceso
 docker compose run --rm --build eval    # suite de evaluación (EVALUATION.md)
 ```
 
@@ -91,10 +91,10 @@ Fuera del esquema del contrato, sin romperlo:
 ```
 src/app/
   main.py            app, ciclo de vida, rutas y middleware
-  api/               routers: health, documents, query
+  api/               routers (health, documents, query) y mappers.py: contrato HTTP ↔ dominio
   core/              lo transversal: config, errores (traducción a HTTP), dependencias, middleware y logs
-  domain/            errores de dominio y tratamiento de texto compartido, sin dependencias de HTTP
-  schemas/           modelos pydantic del contrato
+  domain/            modelos y errores del dominio y tratamiento de texto, sin dependencias de frameworks
+  schemas/           modelos pydantic del contrato HTTP (solo los usa api/)
   providers/         interfaz ModelProvider, adaptadores mock, http y openai_compatible, prompts, reintentos
   embedders/         interfaz Embedder y embedder hashing
   services/          ingesta, consulta, extracción, fragmentación y línea base

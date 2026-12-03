@@ -2,15 +2,13 @@
 abre y devuelve su conexión, así que no pueden retenerla durante trabajo lento (ARCHITECTURE.md §3.8)."""
 
 from dataclasses import dataclass
-from typing import Literal
-
 from sqlalchemy import insert, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.repositories.db import autocommit
 from app.repositories.tables import chunks, document_groups, documents, entities, groups, relations
-from app.schemas.documents import DocumentIn, Entity, Relation
+from app.domain.models import Document, Entity, ExtractionStatus, Relation
 
 
 @dataclass(frozen=True)
@@ -40,9 +38,9 @@ class DocumentRepository:
 
     async def save_ingested(
         self,
-        doc: DocumentIn,
+        doc: Document,
         content_hash: str,
-        extraction_status: Literal["model", "fallback"],
+        extraction_status: ExtractionStatus,
         chunk_texts: list[str],
         vectors: list[list[float]],
         embedder: str,
@@ -93,7 +91,7 @@ class DocumentRepository:
 
 async def _insert_details(
     conn: AsyncConnection,
-    doc: DocumentIn,
+    doc: Document,
     chunk_texts: list[str],
     vectors: list[list[float]],
     embedder: str,

@@ -3,7 +3,7 @@
 import ipaddress
 import re
 
-from app.schemas.documents import ENTITY_TYPES, Entity, Relation
+from app.domain.models import ENTITY_TYPES, Entity, Relation
 
 
 class InvalidModelOutput(Exception):
