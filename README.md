@@ -138,6 +138,7 @@ El detalle y las alternativas descartadas están en [ARCHITECTURE.md](ARCHITECTU
 ### Pendiente
 
 - Evaluación con un proveedor en la nube (el adaptador ya lo admite) y streaming para el TTFT.
+- `bootstrap.py`: sacar del `lifespan` de `main.py` la construcción de las piezas (motor, repositorios, proveedor, embedder), para que un worker de cola o la evaluación las monten sin arrancar FastAPI.
 - Embedder `minilm` (MiniLM en ONNX).
 - Autenticación (OIDC), seguridad a nivel de fila en PostgreSQL, métricas y alertas, cortocircuito del modelo.
 
