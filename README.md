@@ -14,9 +14,11 @@ Servicio que ingiere documentos de fuentes abiertas, extrae entidades y relacion
 Requisitos: Docker con Compose 2.24 o posterior (Linux, macOS con Intel o Apple Silicon, o Windows con Docker Desktop). Python 3.12+ solo para el script de carga (sin dependencias); en Linux y macOS suele llamarse `python3`.
 
 ```bash
-docker compose up --build          # API en http://localhost:8000 (PostgreSQL, mock y API)
+docker compose up --build          # API en http://localhost:8000 (PostgreSQL, migraciones, mock y API)
 python scripts/load_data.py        # carga data/ (se puede repetir: los ya cargados dan 409)
 ```
+
+El servicio `migrate` aplica las migraciones de Alembic antes de que arranque la API. El rol de base de datos de la API (`POSTGRES_APP_USER`) se crea al inicializar el volumen de PostgreSQL: si vienes de una versión anterior, borra el volumen una vez con `docker compose down -v`.
 
 Ejemplos:
 
@@ -31,11 +33,11 @@ La documentación interactiva de la API está en `http://localhost:8000/docs`.
 ## Tests y evaluación
 
 ```bash
-docker compose run --rm --build tests   # 95 tests, base de datos propia y mock en proceso
+docker compose run --rm --build tests   # 102 tests, base de datos propia y mock en proceso
 docker compose run --rm --build eval    # suite de evaluación (EVALUATION.md)
 ```
 
-Los dos usan su propia base de datos dentro del mismo PostgreSQL y no tocan los datos de la API.
+Los dos usan su propia base de datos dentro del mismo PostgreSQL, le aplican las migraciones al empezar y no tocan los datos de la API.
 
 ## Configuración
 
@@ -43,7 +45,9 @@ Los dos usan su propia base de datos dentro del mismo PostgreSQL y no tocan los 
 
 | Variable | Por defecto | Uso |
 |---|---|---|
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST`, `POSTGRES_PORT` | ver `.env/.example` | Conexión a PostgreSQL. La contraseña no tiene valor por defecto en el código |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST`, `POSTGRES_PORT` | ver `.env/.example` | Propietario de la base: migraciones y mantenimiento. La contraseña no tiene valor por defecto en el código |
+| `POSTGRES_APP_USER` / `POSTGRES_APP_PASSWORD` | ver `.env/.example` | Rol de la API: solo lee y escribe filas (no borra, no actualiza, no crea tablas). Sin ellas, la API usa el propietario |
+| `DB_POOL_SIZE` / `DB_POOL_TIMEOUT_S` | `10` / `5` | Conexiones del pool y espera máxima por una libre; después, 503 `database_busy` |
 | `MODEL_PROVIDER` | `http` | `mock` (en proceso), `http` (servicio con el contrato del mock) u `openai_compatible` (Ollama, vLLM, nube…) |
 | `MODEL_URL` | `http://mock-model:9000` | URL del modelo (para `openai_compatible`, la base de la API, p. ej. `…/v1`) |
 | `MODEL_NAME` / `MODEL_API_KEY` | vacío | Modelo y clave para `openai_compatible`. La clave, solo en `.env/.dev` o en el entorno |
@@ -80,7 +84,7 @@ Cualquier otro modelo con API compatible OpenAI (vLLM, LM Studio, un proveedor e
 Fuera del esquema del contrato, sin romperlo:
 - `X-Answer-Mode` en `/query`: `model`, `fallback` (respondió la línea base sin modelo) o `no_context` (ningún documento autorizado era relevante).
 - `X-Request-ID` en todas las respuestas, para cruzarlas con los logs.
-- 503 `model_unavailable` solo si `FALLBACK_ENABLED=false`.
+- 503 `model_unavailable` solo si `FALLBACK_ENABLED=false`, y 503 `database_busy` si no queda ninguna conexión libre en el pool tras `DB_POOL_TIMEOUT_S`.
 
 ## Estructura
 
@@ -88,14 +92,14 @@ Fuera del esquema del contrato, sin romperlo:
 src/app/
   main.py            app, ciclo de vida, rutas y middleware
   api/               routers: health, documents, query
-  core/              lo transversal: config, errores (traducción a HTTP), dependencias, middleware y logs;
-                     también la base de datos y schema.sql (pasan a repositories/ en la fase 2)
+  core/              lo transversal: config, errores (traducción a HTTP), dependencias, middleware y logs
   domain/            errores de dominio y tratamiento de texto compartido, sin dependencias de HTTP
   schemas/           modelos pydantic del contrato
   providers/         interfaz ModelProvider, adaptadores mock, http y openai_compatible, prompts, reintentos
   embedders/         interfaz Embedder y embedder hashing
   services/          ingesta, consulta, extracción, fragmentación y línea base
-  repositories/      SQL de documentos y de búsqueda
+  repositories/      motor de SQLAlchemy, tablas (tables.py) y acceso a datos de documentos y de búsqueda
+migrations/          migraciones de Alembic (las aplica el servicio migrate)
 tests/               tests de API, permisos, validación, errores, middleware, logs y respaldo
 evaluation/          casos y script de evaluación
 scripts/load_data.py carga de data/ a través de la API

@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass
 from typing import Literal
 
-import asyncpg
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.config import settings
 from app.domain.errors import AnswerUnavailable, GroupNotAuthorized
@@ -36,18 +36,18 @@ class InvalidModelAnswer(Exception):
     """La respuesta del modelo no tiene la forma {"answer": str, "doc_ids": [str], "no_support": bool}."""
 
 
-async def answer(pool: asyncpg.Pool, model: ModelProvider, embedder: Embedder, query: QueryIn) -> QueryResult:
+async def answer(engine: AsyncEngine, model: ModelProvider, embedder: Embedder, query: QueryIn) -> QueryResult:
     started = time.perf_counter()
 
     # 1. Grupo: uno desconocido no llega a buscar nada.
-    async with pool.acquire() as conn:
+    async with engine.connect() as conn:
         if not await repo.group_exists(conn, query.group):
             raise GroupNotAuthorized(query.group)
 
     # 2. Búsqueda con el filtro de permisos dentro del SQL.
     [vector] = await embedder.embed([query.question])
     has_words = any(vector)  # vector cero: la similitud coseno no está definida
-    async with pool.acquire() as conn:
+    async with engine.connect() as conn:
         chunks = await repo.hybrid_search(
             conn, query.group, query.question, vector if has_words else None, embedder.name, settings.retrieval_top_k
         )

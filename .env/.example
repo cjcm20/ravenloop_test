@@ -8,6 +8,11 @@ POSTGRES_DB=ravenloop
 # Dentro de docker compose siempre es "postgres"; fuera de Docker, "localhost".
 POSTGRES_HOST=postgres
 POSTGRES_PORT=5432
+# Rol de la API con permisos mínimos (lo crea docker/postgres/init al crear el volumen).
+POSTGRES_APP_USER=ravenloop_app
+POSTGRES_APP_PASSWORD=solo-desarrollo-local-app
+DB_POOL_SIZE=10
+DB_POOL_TIMEOUT_S=5
 
 # Modelo: mock (en proceso) | http (servidor con el contrato del mock) | openai_compatible
 MODEL_PROVIDER=http

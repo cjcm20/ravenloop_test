@@ -51,7 +51,7 @@ flowchart LR
 |---|---|---|
 | API | FastAPI async + pydantic; errores con el esquema del contrato | Detrás de una pasarela con autenticación (OIDC) que fija el grupo del usuario |
 | Ingesta | Síncrona dentro de la petición | Cola + workers (ver §3.2) |
-| Almacenamiento | PostgreSQL 17 + pgvector en docker compose | PostgreSQL gestionado o en alta disponibilidad, con réplicas de lectura |
+| Almacenamiento | PostgreSQL 17 + pgvector en docker compose; SQLAlchemy Core sobre asyncpg; migraciones con Alembic (servicio `migrate`) | PostgreSQL gestionado o en alta disponibilidad, con réplicas de lectura |
 | Indexación | Texto completo (`tsvector`, español) + similitud vectorial, fusionados con RRF en una consulta SQL con el filtro de grupo | Fragmentación adaptada a documentos largos; ajuste de la búsqueda vectorial filtrada a gran escala |
 | Embeddings | `hashing` (sin dependencias, determinista) | `minilm` (MiniLM en ONNX dentro de la imagen); modelo de embeddings servido aparte |
 | Orquestación | Función `answer()` propia | Igual; Pydantic AI si el flujo crece hacia agentes con herramientas |
@@ -80,12 +80,15 @@ flowchart LR
 - **Descartado**: Kafka, por el peso operativo para este volumen.
 
 ### 3.3 Modelo de datos
+El esquema está en `repositories/tables.py` (SQLAlchemy Core) y se aplica con migraciones de Alembic (`migrations/`), que ejecuta el servicio `migrate` con el usuario propietario antes de arrancar la API. `tests/test_migrations.py` comprueba que las tablas y las migraciones describen el mismo esquema. La búsqueda híbrida se escribe en SQL (`text()` con parámetros con nombre): en el lenguaje de SQLAlchemy sería más difícil de leer.
+
 - `groups(name, description)`: grupos válidos. Un grupo desconocido recibe 403 en `/query` y 400 en la ingesta.
 - `documents(id, title, text, content_hash, extraction_status, created_at)`: `extraction_status` es `model` o `fallback` (entidades de las regex de respaldo).
 - `document_groups(doc_id, group_name)`: permisos, una fila por grupo con permiso de lectura.
 - `chunks(doc_id, position, text, tsv, embedding vector(384), embedder)`: el título (posición 0) y una frase por fragmento. `tsv` es la columna de texto completo; `embedder` indica con qué embedder se generó el vector.
 - `entities(doc_id, text, type)` y `relations(doc_id, source, predicate, target)`: cada entidad y relación conserva su `doc_id` para la trazabilidad.
 - La unidad de multi-tenancy es el grupo. Toda lectura de contenido pasa por un `JOIN` con `document_groups`.
+- **Roles**: la API se conecta con un rol (`POSTGRES_APP_USER`) que solo puede leer `groups` y leer e insertar en las demás tablas; no actualiza, no borra ni crea tablas. Migrar y limpiar en tests y evaluación lo hace el propietario. Lo comprueba `tests/test_migrations.py`.
 
 ### 3.4 Embeddings
 - Interfaz `Embedder`, elegida con `EMBEDDER`. Implementado: `hashing`. Cada palabra (en minúsculas, sin tildes ni palabras vacías) se proyecta en una de 384 posiciones con `blake2b` y el vector se normaliza. Sin red ni dependencias y siempre con el mismo resultado, también entre reinicios. Solo encuentra palabras compartidas, no sinónimos.
@@ -141,7 +144,8 @@ El flujo de una consulta lo implementa `services/query.py::answer()`, con pasos 
 - **Por qué la lectura previa y no "nada antes del LLM"**: sin ella, cada reintento o duplicado pagaría la llamada al modelo (segundos y, en la nube, dinero) para acabar en un 409, y un grupo desconocido también. Son milisegundos y la conexión se devuelve antes de llamar al modelo.
 - **Consecuencia**: con el pool por defecto (10 conexiones), las conexiones solo limitan la parte de base de datos de cada petición, que dura milisegundos; las peticiones que esperan al modelo no ocupan ninguna.
 - **Verificación**: `tests/test_pool.py` ejecuta 10 ingestas y 10 consultas a la vez con un pool de **una** conexión y un modelo que tarda 0,3 s. Si alguna retuviera la conexión durante el modelo, irían de una en una (≈ 3 s) y el test falla; cumpliendo la regla tardan lo que una sola llamada.
-- **Pendiente** (fase 2, con el pool de SQLAlchemy): hoy, si el pool se agota, `pool.acquire()` espera sin límite; debe tener un tiempo máximo y responder 503. Y con un embedder pesado (`minilm`) los embeddings deben ejecutarse en un hilo aparte (`asyncio.to_thread`) para no bloquear el servidor aunque no usen conexión.
+- **Pool agotado**: el pool de SQLAlchemy tiene un tamaño fijo (`DB_POOL_SIZE`) y una espera máxima (`DB_POOL_TIMEOUT_S`); si no queda ninguna conexión libre responde 503 `database_busy` en lugar de esperar sin límite.
+- **Pendiente**: con un embedder pesado (`minilm`), los embeddings deben ejecutarse en un hilo aparte (`asyncio.to_thread`) para no bloquear el servidor aunque no usen conexión.
 
 ## 4. Cambiar de modelo o proveedor
 

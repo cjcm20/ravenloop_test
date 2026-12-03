@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Response
 
-from app.core.dependencies import EmbedderDep, ModelDep, PoolDep
+from app.core.dependencies import EmbedderDep, EngineDep, ModelDep
 from app.schemas.documents import DocumentIn, DocumentOut
 from app.schemas.error import Error
 from app.services.ingest import ingest_document
@@ -15,9 +15,9 @@ router = APIRouter()
     responses={400: {"model": Error}, 409: {"model": DocumentOut, "description": "Documento ya ingerido"}},
 )
 async def create_document(
-    doc: DocumentIn, response: Response, pool: PoolDep, model: ModelDep, embedder: EmbedderDep
+    doc: DocumentIn, response: Response, engine: EngineDep, model: ModelDep, embedder: EmbedderDep
 ) -> DocumentOut:
-    result, created = await ingest_document(pool, model, embedder, doc)
+    result, created = await ingest_document(engine, model, embedder, doc)
     if not created:
         response.status_code = 409
     return result

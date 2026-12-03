@@ -5,6 +5,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.domain.errors import AnswerUnavailable, DomainError, GroupNotAuthorized, UnknownGroups
@@ -56,6 +57,12 @@ async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResp
     return _response(exc.status_code, error, str(exc.detail))
 
 
+async def _pool_exhausted(request: Request, exc: PoolTimeout) -> JSONResponse:
+    # Saturación, no fallo: el cliente puede reintentar. Fuera del contrato, como el 503 sin respaldo.
+    logger.warning("Sin conexiones libres en el pool tras la espera máxima", extra={"path": request.url.path})
+    return _response(503, "database_busy", "Base de datos saturada; reintenta en unos segundos")
+
+
 async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     # El detalle queda en el log; al cliente no se le filtran trazas ni datos internos.
     logger.exception("Error no controlado en %s %s", request.method, request.url.path)
@@ -65,5 +72,6 @@ async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(DomainError, _domain_error)
+    app.add_exception_handler(PoolTimeout, _pool_exhausted)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(Exception, _unexpected_error)

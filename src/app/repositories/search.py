@@ -3,19 +3,24 @@ fragmentos ni documentos que el grupo no puede leer, aunque el código Python tu
 
 from dataclasses import dataclass
 
-import asyncpg
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import bindparam, exists, select, text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from app.embedders.base import EMBEDDING_DIM
+from app.repositories.tables import document_groups, documents, groups
 
 # Constante habitual de Reciprocal Rank Fusion: suaviza el peso de las primeras posiciones.
 RRF_K = 60
 
 # plainto_tsquery analiza la pregunta igual que los documentos (misma configuración "spanish")
 # pero exige TODAS las palabras; cambiar & por | pide que aparezca ALGUNA.
-_HYBRID_SEARCH = """
+_HYBRID_SEARCH = text("""
 WITH allowed AS (
-    SELECT doc_id FROM document_groups WHERE group_name = $1
+    SELECT doc_id FROM document_groups WHERE group_name = :group
 ),
 query AS (
-    SELECT replace(plainto_tsquery('spanish', $2)::text, '&', '|')::tsquery AS q
+    SELECT replace(plainto_tsquery('spanish', :question)::text, '&', '|')::tsquery AS q
 ),
 by_text AS (
     SELECT c.doc_id, c.position,
@@ -25,19 +30,19 @@ by_text AS (
     CROSS JOIN query
     WHERE c.tsv @@ query.q
     ORDER BY rank
-    LIMIT $5
+    LIMIT :limit
 ),
 by_vector AS (
     SELECT c.doc_id, c.position,
-           row_number() OVER (ORDER BY c.embedding <=> $3::vector, c.doc_id, c.position) AS rank
+           row_number() OVER (ORDER BY c.embedding <=> :vector, c.doc_id, c.position) AS rank
     FROM chunks c
     JOIN allowed USING (doc_id)
-    WHERE $3::vector IS NOT NULL AND c.embedder = $4
+    WHERE CAST(:vector AS vector) IS NOT NULL AND c.embedder = :embedder
     ORDER BY rank
-    LIMIT $5
+    LIMIT :limit
 ),
 fused AS (
-    SELECT doc_id, position, sum(1.0 / ($6 + rank)) AS score
+    SELECT doc_id, position, sum(1.0 / (:rrf_k + rank)) AS score
     FROM (SELECT * FROM by_text UNION ALL SELECT * FROM by_vector) ranked
     GROUP BY doc_id, position
 )
@@ -45,8 +50,8 @@ SELECT f.doc_id, f.position, c.text, f.score
 FROM fused f
 JOIN chunks c USING (doc_id, position)
 ORDER BY f.score DESC, f.doc_id, f.position
-LIMIT $5
-"""
+LIMIT :limit
+""").bindparams(bindparam("vector", type_=Vector(EMBEDDING_DIM)))
 
 
 @dataclass(frozen=True)
@@ -57,12 +62,12 @@ class Chunk:
     score: float
 
 
-async def group_exists(conn: asyncpg.Connection, group: str) -> bool:
-    return await conn.fetchval("SELECT EXISTS (SELECT 1 FROM groups WHERE name = $1)", group)
+async def group_exists(conn: AsyncConnection, group: str) -> bool:
+    return await conn.scalar(select(exists().where(groups.c.name == group)))
 
 
 async def hybrid_search(
-    conn: asyncpg.Connection,
+    conn: AsyncConnection,
     group: str,
     question: str,
     vector: list[float] | None,
@@ -73,20 +78,21 @@ async def hybrid_search(
 
     Si `vector` es None (pregunta sin palabras útiles para el embedder), solo cuenta el texto completo.
     """
-    rows = await conn.fetch(_HYBRID_SEARCH, group, question, vector, embedder, limit, RRF_K)
-    return [Chunk(row["doc_id"], row["position"], row["text"], float(row["score"])) for row in rows]
-
-
-async def authorized_texts(conn: asyncpg.Connection, group: str, doc_ids: list[str]) -> dict[str, str]:
-    """Texto completo de los documentos pedidos que el grupo puede leer (vuelve a filtrar por permisos)."""
-    rows = await conn.fetch(
-        """
-        SELECT d.id, d.text
-        FROM documents d
-        JOIN document_groups g ON g.doc_id = d.id AND g.group_name = $1
-        WHERE d.id = ANY($2::text[])
-        """,
-        group,
-        doc_ids,
+    rows = await conn.execute(
+        _HYBRID_SEARCH,
+        {"group": group, "question": question, "vector": vector, "embedder": embedder, "limit": limit, "rrf_k": RRF_K},
     )
-    return {row["id"]: row["text"] for row in rows}
+    return [Chunk(row.doc_id, row.position, row.text, float(row.score)) for row in rows]
+
+
+async def authorized_texts(conn: AsyncConnection, group: str, doc_ids: list[str]) -> dict[str, str]:
+    """Texto completo de los documentos pedidos que el grupo puede leer (vuelve a filtrar por permisos)."""
+    statement = (
+        select(documents.c.id, documents.c.text)
+        .join(
+            document_groups,
+            (document_groups.c.doc_id == documents.c.id) & (document_groups.c.group_name == group),
+        )
+        .where(documents.c.id.in_(doc_ids))
+    )
+    return {row.id: row.text for row in await conn.execute(statement)}

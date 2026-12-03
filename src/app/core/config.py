@@ -2,6 +2,7 @@ from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
@@ -12,11 +13,18 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env/.dev", extra="ignore", env_parse_none_str="null")
 
+    # Propietario de la base: migraciones y tareas de mantenimiento (tests, evaluación).
     postgres_user: str
     postgres_password: str
     postgres_db: str
     postgres_host: str = "localhost"
     postgres_port: int = 5432
+    # Rol de la API, con permisos mínimos. Sin él, la API usa el propietario.
+    postgres_app_user: str | None = None
+    postgres_app_password: str | None = None
+    db_pool_size: int = 10
+    # Espera máxima por una conexión libre; después, 503 database_busy.
+    db_pool_timeout_s: float = 5.0
 
     model_provider: Literal["mock", "http", "openai_compatible"] = "mock"
     model_url: str = "http://localhost:9000"
@@ -42,12 +50,28 @@ class Settings(BaseSettings):
 
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
-    @property
-    def database_url(self) -> str:
-        return (
-            f"postgresql://{self.postgres_user}:{self.postgres_password}"
-            f"@{self.postgres_host}:{self.postgres_port}/{self.postgres_db}"
+    def _url(self, user: str, password: str) -> URL:
+        # URL.create guarda usuario y contraseña como componentes: una contraseña con "@" o "/" no rompe la URL.
+        return URL.create(
+            "postgresql+asyncpg",
+            username=user,
+            password=password,
+            host=self.postgres_host,
+            port=self.postgres_port,
+            database=self.postgres_db,
         )
+
+    @property
+    def database_url(self) -> URL:
+        """Conexión de la API: el rol con permisos mínimos si está configurado."""
+        if self.postgres_app_user and self.postgres_app_password:
+            return self._url(self.postgres_app_user, self.postgres_app_password)
+        return self.admin_database_url
+
+    @property
+    def admin_database_url(self) -> URL:
+        """Conexión del propietario: migraciones, limpieza en tests y evaluación."""
+        return self._url(self.postgres_user, self.postgres_password)
 
 
 # Pyright no sabe que pydantic-settings rellena los campos obligatorios desde el entorno.

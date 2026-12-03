@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.core.errors import register_error_handlers
 from app.domain.errors import DomainError, GroupNotAuthorized
@@ -29,6 +30,10 @@ def _app_with_error_handlers() -> TestClient:
             pass
 
         raise NewDomainError("sin traducción a HTTP")
+
+    @app.get("/busy")
+    async def busy():
+        raise PoolTimeout("QueuePool limit reached")
 
     @app.get("/boom")
     async def boom():
@@ -65,6 +70,13 @@ def test_domain_error_without_translation_is_500():
 
     assert response.status_code == 500
     assert response.json() == {"error": "internal_error"}
+
+
+def test_exhausted_pool_is_503_database_busy():
+    response = _app_with_error_handlers().get("/busy")
+
+    assert response.status_code == 503
+    assert response.json()["error"] == "database_busy"
 
 
 def test_unexpected_error_does_not_leak_internals():

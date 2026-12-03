@@ -3,7 +3,7 @@ import json
 import logging
 from typing import Literal
 
-import asyncpg
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.domain.errors import UnknownGroups
 from app.embedders.base import Embedder
@@ -23,7 +23,7 @@ def content_hash(doc: DocumentIn) -> str:
 
 
 async def ingest_document(
-    pool: asyncpg.Pool,
+    engine: AsyncEngine,
     model: ModelProvider,
     embedder: Embedder,
     doc: DocumentIn,
@@ -35,30 +35,30 @@ async def ingest_document(
     """
     doc_hash = content_hash(doc)
 
-    async with pool.acquire() as conn:
+    async with engine.connect() as conn:
         unknown = await repo.unknown_groups(conn, doc.groups)
         if unknown:
             raise UnknownGroups(unknown)
         stored_hash = await repo.content_hash(conn, doc.id)
     if stored_hash is not None:
         # Atajo para reintentos: no se vuelve a llamar al modelo.
-        return await _already_ingested(pool, doc, doc_hash, stored_hash), False
+        return await _already_ingested(engine, doc, doc_hash, stored_hash), False
 
     # El modelo y los embeddings se calculan fuera de la transacción para no retenerla.
     entities, relations, extraction_status = await _extract(model, doc.text)
     chunks = build_chunks(doc.title, doc.text)
     vectors = await embedder.embed(chunks)
 
-    async with pool.acquire() as conn, conn.transaction():
+    async with engine.begin() as conn:
         inserted = await repo.insert_document(conn, doc, doc_hash, extraction_status)
         if inserted:
             await repo.insert_details(conn, doc, chunks, vectors, embedder.name, entities, relations)
 
     if not inserted:
         # Otra petición con el mismo id ganó la carrera entre la comprobación y la inserción.
-        async with pool.acquire() as conn:
+        async with engine.connect() as conn:
             stored_hash = await repo.content_hash(conn, doc.id)
-        return await _already_ingested(pool, doc, doc_hash, stored_hash), False
+        return await _already_ingested(engine, doc, doc_hash, stored_hash), False
 
     logger.info(
         "Documento ingerido",
@@ -79,10 +79,10 @@ async def _extract(model: ModelProvider, text: str) -> tuple[list[Entity], list[
         return regex_extract(text), [], "fallback"
 
 
-async def _already_ingested(pool: asyncpg.Pool, doc: DocumentIn, doc_hash: str, stored_hash: str | None) -> DocumentOut:
+async def _already_ingested(engine: AsyncEngine, doc: DocumentIn, doc_hash: str, stored_hash: str | None) -> DocumentOut:
     if stored_hash != doc_hash:
         # Gana la primera versión: actualizar sería otra operación que el contrato no define.
         logger.warning("Mismo id con contenido distinto; se conserva la primera versión", extra={"doc_id": doc.id})
-    async with pool.acquire() as conn:
+    async with engine.connect() as conn:
         entities, relations = sorted_extraction(*await repo.extraction(conn, doc.id))
     return DocumentOut(id=doc.id, status="already_ingested", entities=entities, relations=relations)

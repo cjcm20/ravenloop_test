@@ -49,7 +49,7 @@ Análisis de amenazas del servicio entregado (la prueba de concepto). Para cada 
 | A17 | Fuga de detalles internos en errores (trazas, SQL) | test (`test_unexpected_error_does_not_leak_internals`, `test_validation_error_is_400_with_error_schema`) | 500 → `{"error": "internal_error"}` sin detalle; los errores de validación indican campo y motivo sin repetir la entrada | Manejadores de error propios; la traza solo va al log | Bajo |
 | A18 | Información sensible en los logs | revisión | Los logs registran usuario, grupo, `doc_ids`, modo y latencia; nunca el texto de la pregunta ni de los documentos | Diseño de los logs (`core/logging.py`) | Bajo. Los `doc_ids` y el usuario siguen siendo metadatos que requieren acceso restringido a los logs |
 | A19 | Secretos en el repositorio | revisión (`git check-ignore`) | `.env/.dev` está ignorado; solo se versiona `.env/.example` con valores de desarrollo local | Sin secretos con valor por defecto en el código; configuración por variables de entorno | Medio: si se despliega con los valores de `.env/.example` (contraseña de PostgreSQL de desarrollo), la base queda con credenciales conocidas. Propuesta: escáner de secretos (gitleaks) en CI y secretos desde un gestor |
-| A20 | Acceso directo a la base de datos o al modelo desde fuera | revisión (`docker-compose.yml`) | Solo la API publica puerto (8000); PostgreSQL y el mock solo son accesibles en la red interna de compose | Red interna de compose | Medio: la API usa el superusuario de PostgreSQL (necesario para `CREATE EXTENSION`) y el tráfico interno va sin TLS. Propuesta: rol de migración separado y rol de aplicación con permisos mínimos; TLS en la pasarela |
+| A20 | Acceso directo a la base de datos o al modelo desde fuera; abuso de permisos de la API sobre la base | revisión (`docker-compose.yml`) y test (`test_app_role_cannot_modify_beyond_insert`, 5 variantes) | Solo la API publica puerto (8000); PostgreSQL y el mock solo son accesibles en la red interna de compose. La API se conecta con un rol que no puede borrar, actualizar, insertar grupos, crear ni eliminar tablas | Red interna de compose; migraciones con el propietario en un servicio aparte (`migrate`); rol de la API con permisos mínimos | Bajo: el tráfico interno va sin TLS. Propuesta: TLS en la pasarela y hacia PostgreSQL |
 | A21 | Ejecución con privilegios dentro del contenedor | revisión (`Dockerfile`) | La API se ejecuta con un usuario sin privilegios (uid 10001) | Usuario dedicado en la imagen | Bajo |
 
 ## Cadena de suministro
@@ -68,7 +68,7 @@ Análisis de amenazas del servicio entregado (la prueba de concepto). Para cada 
 ## Prioridades antes de un despliegue real
 
 1. **Autenticación**: grupo tomado de un token firmado (A2) e ingesta restringida (A7, A8).
-2. **Credenciales y red**: secretos desde un gestor, rol de base de datos con permisos mínimos y TLS (A19, A20).
+2. **Credenciales y red**: secretos desde un gestor y TLS (A19, A20). El rol de base de datos con permisos mínimos ya está implementado.
 3. **Cadena de suministro en CI**: hashes de dependencias, `pip-audit`, escáner de secretos e imágenes fijadas por digest (S1, S2, S4).
 4. **Límites de uso y cortocircuito del modelo** (A14, A16).
 5. **Ampliar las pruebas de A5, A6 y A11 con el LLM elegido** (aquí solo se probaron de forma manual o con 3 repeticiones con `llama3.2:3b`).

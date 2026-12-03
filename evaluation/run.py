@@ -22,7 +22,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import asyncpg
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import settings
 from app.core.dependencies import get_model
@@ -30,7 +34,8 @@ from app.main import app
 from app.providers.base import ModelProvider, ModelUnavailable
 from evaluation.cases import CASES, Case, check
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
 REPETITIONS = int(os.environ.get("EVAL_REPETITIONS", "20"))
 INGEST_DOCS = int(os.environ.get("EVAL_INGEST_DOCS", "300"))
 PRICE_INPUT = float(os.environ.get("EVAL_PRICE_INPUT_PER_MTOK", "0.15"))
@@ -128,6 +133,16 @@ async def ensure_database() -> None:
         await conn.close()
 
 
+async def admin_execute(sql: str) -> None:
+    """SQL de mantenimiento con el usuario propietario: el rol de la API no puede borrar."""
+    engine = create_async_engine(settings.admin_database_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text(sql))
+    finally:
+        await engine.dispose()
+
+
 def load_documents() -> list[dict]:
     return [json.loads(path.read_text(encoding="utf-8")) for path in sorted(DATA_DIR.glob("D*.json"))]
 
@@ -165,7 +180,7 @@ def measure_ingest(client: TestClient, model: ModelProvider) -> dict:
         assert client.post("/documents", json=doc).status_code == 201
         per_doc.append(time.perf_counter() - doc_started)
     total = time.perf_counter() - started
-    client.portal.call(app.state.pool.execute, "DELETE FROM documents WHERE id LIKE 'S%'")
+    client.portal.call(admin_execute, "DELETE FROM documents WHERE id LIKE 'S%'")
     calls = metered.calls
     return {
         "docs": INGEST_DOCS,
@@ -259,8 +274,9 @@ def report(model_run: Run, baseline_run: Run, ingest: dict) -> str:
 
 def main() -> None:
     asyncio.run(ensure_database())
+    command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
     with TestClient(app) as client:
-        client.portal.call(app.state.pool.execute, "TRUNCATE documents CASCADE")
+        client.portal.call(admin_execute, "TRUNCATE documents CASCADE")
         real_model = app.state.model
         for doc in load_documents():
             assert client.post("/documents", json=doc).status_code == 201

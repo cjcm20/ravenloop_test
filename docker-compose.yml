@@ -33,6 +33,19 @@ services:
       timeout: 3s
       retries: 30
 
+  # Aplica las migraciones pendientes con el usuario propietario y termina; la API espera a que acabe.
+  migrate:
+    build:
+      context: .
+      target: base
+    env_file: *env-files
+    environment:
+      POSTGRES_HOST: postgres
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: .
@@ -48,12 +61,12 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       mock-model:
         condition: service_healthy
 
-  # Solo con: docker compose run --rm tests
+  # Solo con: docker compose run --rm tests (migra su propia base al empezar)
   tests:
     profiles: ["test"]
     build:
@@ -69,7 +82,7 @@ services:
       postgres:
         condition: service_healthy
 
-  # Solo con: docker compose run --rm eval
+  # Solo con: docker compose run --rm eval (migra su propia base al empezar)
   eval:
     profiles: ["eval"]
     build:

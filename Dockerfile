@@ -13,6 +13,8 @@ RUN pip install -r requirements/base.txt
 
 COPY mock-model/ mock-model/
 COPY src/ src/
+COPY alembic.ini .
+COPY migrations/ migrations/
 
 RUN useradd --system --uid 10001 app
 USER app
