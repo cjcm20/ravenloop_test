@@ -2,9 +2,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.domain.models import EntityType
+# Enum y límite escritos aquí de forma literal, sin importarlos del dominio: un cambio en el dominio no
+# altera el contrato público en silencio. tests/test_contract.py los compara con openapi.yaml y el dominio.
+EntityType = Literal["ACTOR", "MALWARE", "IP", "DOMAIN", "HASH", "ORG", "LOCATION", "OTHER"]
 
-# Límite propio: el contrato no fija tamaño y un texto enorme bloquearía la ingesta.
+# Límite propio: el contrato no fija tamaño y un texto enorme bloquearía la ingesta (igual que el dominio).
 MAX_TEXT_CHARS = 1_000_000
 
 

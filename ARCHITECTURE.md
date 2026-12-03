@@ -84,6 +84,8 @@ flowchart LR
 
 **Validación en dos niveles**: `schemas/` valida la forma del contrato (tipos, campos obligatorios, longitudes) y devuelve 400 antes de entrar al dominio. Las reglas del documento (campos no vacíos, al menos un grupo, grupos sin duplicados y ordenados, texto de hasta 1 000 000 caracteres) las aplica el propio `Document` al construirse, así que se cumplen también si el documento llega por otra entrada, como un worker de cola. Si las incumple, `InvalidDocument` → 400 `invalid_request`.
 
+**Contrato independiente del dominio**: `schemas/` escribe sus enums y límites de forma literal, sin importarlos del dominio. `tests/test_contract.py` comprueba que coinciden con `openapi.yaml` (enums de `Entity.type`, `DocumentOut.status`, `Health` y el `maxLength` de la pregunta) y con el dominio (tipos de entidad y límite de texto). Así, añadir un tipo de entidad en el dominio no cambia el contrato público en silencio: el test falla hasta que se decide de forma explícita.
+
 El esquema está en `repositories/tables.py` (SQLAlchemy Core) y se aplica con migraciones de Alembic (`migrations/`), que ejecuta el servicio `migrate` con el usuario propietario antes de arrancar la API. `tests/test_migrations.py` comprueba que las tablas y las migraciones describen el mismo esquema. La búsqueda híbrida se escribe en SQL (`text()` con parámetros con nombre): en el lenguaje de SQLAlchemy sería más difícil de leer.
 
 - `groups(name, description)`: grupos válidos. Un grupo desconocido recibe 403 en `/query` y 400 en la ingesta.

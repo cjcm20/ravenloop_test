@@ -29,6 +29,7 @@ FROM base AS test
 USER root
 RUN pip install -r requirements/dev.txt
 COPY data/ data/
+COPY openapi.yaml .
 COPY tests/ tests/
 COPY evaluation/ evaluation/
 USER app
