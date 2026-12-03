@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.core.errors import register_error_handlers
-from app.domain.errors import DomainError, GroupNotAuthorized
+from app.domain.errors import DomainError, GroupNotAuthorized, InvalidDocument
 
 
 class Payload(BaseModel):
@@ -30,6 +30,10 @@ def _app_with_error_handlers() -> TestClient:
             pass
 
         raise NewDomainError("sin traducción a HTTP")
+
+    @app.get("/invalid-document")
+    async def invalid_document():
+        raise InvalidDocument(["groups necesita al menos un grupo"])
 
     @app.get("/busy")
     async def busy():
@@ -63,6 +67,13 @@ def test_domain_error_is_translated_to_its_status_and_code():
 
     assert response.status_code == 403
     assert response.json() == {"error": "group_not_authorized", "detail": "Grupo no autorizado: admin"}
+
+
+def test_invalid_document_is_400_invalid_request():
+    response = _app_with_error_handlers().get("/invalid-document")
+
+    assert response.status_code == 400
+    assert response.json() == {"error": "invalid_request", "detail": "Documento inválido: groups necesita al menos un grupo"}
 
 
 def test_domain_error_without_translation_is_500():

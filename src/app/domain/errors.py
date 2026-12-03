@@ -22,3 +22,11 @@ class AnswerUnavailable(DomainError):
 
     def __init__(self) -> None:
         super().__init__("El modelo no está disponible")
+
+
+class InvalidDocument(DomainError):
+    """El documento incumple sus reglas (campos vacíos, sin grupos, texto demasiado largo)."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("Documento inválido: " + "; ".join(problems))
+        self.problems = problems

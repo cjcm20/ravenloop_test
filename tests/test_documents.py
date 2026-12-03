@@ -109,7 +109,7 @@ def test_retry_does_not_call_the_model_again(client, use_model):
 
 def test_concurrent_requests_with_same_id_create_one_document(client, db):
     raw = load_document("D02")
-    doc = Document(raw["id"], raw["title"], raw["text"], tuple(sorted(raw["groups"])))
+    doc = Document(raw["id"], raw["title"], raw["text"], tuple(raw["groups"]))
     state = app.state
 
     async def two_at_once():

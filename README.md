@@ -33,7 +33,7 @@ La documentación interactiva de la API está en `http://localhost:8000/docs`.
 ## Tests y evaluación
 
 ```bash
-docker compose run --rm --build tests   # 106 tests, base de datos propia y mock en proceso
+docker compose run --rm --build tests   # 117 tests, base de datos propia y mock en proceso
 docker compose run --rm --build eval    # suite de evaluación (EVALUATION.md)
 ```
 

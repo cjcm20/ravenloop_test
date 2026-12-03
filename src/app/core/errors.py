@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.domain.errors import AnswerUnavailable, DomainError, GroupNotAuthorized, UnknownGroups
+from app.domain.errors import AnswerUnavailable, DomainError, GroupNotAuthorized, InvalidDocument, UnknownGroups
 from app.schemas.error import Error
 
 logger = logging.getLogger(__name__)
@@ -18,6 +18,7 @@ _HTTP_ERROR_CODES = {400: "invalid_request", 404: "not_found", 405: "method_not_
 
 # Único sitio que decide el código HTTP de cada error de dominio.
 _DOMAIN_ERRORS: dict[type[DomainError], tuple[int, str]] = {
+    InvalidDocument: (400, "invalid_request"),
     UnknownGroups: (400, "unknown_group"),
     GroupNotAuthorized: (403, "group_not_authorized"),
     AnswerUnavailable: (503, "model_unavailable"),

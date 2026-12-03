@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, field_validator
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.domain.models import EntityType
 
@@ -18,12 +18,6 @@ class DocumentIn(BaseModel):
     title: _text(1000)
     text: _text(MAX_TEXT_CHARS)
     groups: Annotated[list[_text(100)], Field(min_length=1, description="Grupos con permiso de lectura")]
-
-    @field_validator("groups")
-    @classmethod
-    def _unique_sorted(cls, groups: list[str]) -> list[str]:
-        # Orden estable: el mismo conjunto de grupos produce el mismo hash de contenido.
-        return sorted(set(groups))
 
 
 class Entity(BaseModel):
